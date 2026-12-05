@@ -1,0 +1,18 @@
+# TOMBA-1
+
+TOMBA-1 turns the M-VAVE FM-1 into a deep drone that evolves. Press a key and the drone starts in that key. Press
+another and it moves there slowly, the shared notes staying while the rest cross over one at a time. EVOLVE keeps
+every part drifting, SPEED sets how fast, and a long bright room, a ping-pong echo and a soft pulse sit around it.
+
+![TOMBA-1 playing a drone in A: the key in big dots in a stone doorway, a flame for each note of the drone](manual/img/screen-drone.png "TOMBA-1 on the FM-1's screen")
+
+This is version {{VERSION}}. You install it at your own risk, and the installer can put M-VAVE's own firmware back.
+
+- [Try it in the browser](emu/). Play it right here, with sound. It runs the same code as the FM-1.
+- [Install](install/) it from Chrome or Edge, with the FM-1 connected by USB.
+- The [Manual](manual/) explains the controls and the screen.
+- [Download {{PKG}}](firmware/{{PKG}}) to use the command-line installer: `python3 tools/fm1_install.py {{PKG}}`.
+- The [Source](https://github.com/pour-over/tomba-fm1) is under MPL-2.0. It's built on fm1-base and felucca-bsp,
+  which come from Felucca by Leo Kuroshita, Hügelton Instruments.
+
+M-VAVE and FM-1 are trademarks of their owners. TOMBA-1 is not affiliated with M-VAVE.

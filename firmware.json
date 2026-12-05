@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "tomba",
+  "name": "TOMBA-1",
+  "author": "pourover",
+  "license": "MPL-2.0",
+  "tagline": "a deep drone that evolves",
+  "description": "Tomba, the re-dreamer, as a deep drone that evolves: every key is the key. The first starts the drone (the key an octave down with its fifth, a floor under it, the key and its fifth on top); another key moves it there over twenty seconds, the shared notes staying while the rest cross over one at a time. EVOLVE keeps each part drifting in level, brightness, place and pitch and now and then trades one for another tone of the chord; SPEED sets how fast. A fourteen-second room at 25 % wet, a ping-pong delay and a low, muted pulse sit around it. EDIT starts over.",
+  "tags": ["synth", "ambient", "generative"],
+  "install": "https://pour-over.github.io/tomba-fm1/install/",
+  "site": "https://pour-over.github.io/tomba-fm1/",
+  "source": "https://github.com/pour-over/tomba-fm1",
+  "screenshot": "docs/img/screen.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
+  },
+  "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments)."
+}

@@ -1,0 +1,129 @@
+# TOMBA-1
+
+TOMBA-1 turns the M-VAVE FM-1 into a deep drone that evolves. Press a key and the drone starts in that key. Press
+another and it moves there slowly: the notes both keys share keep sounding, and the rest cross over one at a time.
+It never sits still. Each part drifts in level, brightness, place and pitch, and now and then one is traded for
+another tone of the chord. A long, bright room, a ping-pong echo and a soft, low pulse sit around it.
+
+![The drone in A: the key in big dots in a stone doorway, five candle flames on the floor labelled A1 A2 E3 A3 E4, and FILTER, REVERB, EVOLVE and SPEED along the bottom](img/screen-drone.png "TOMBA-1 playing a drone in A")
+
+---
+
+## Contents
+
+1. Install
+2. Playing it
+3. The screen
+4. Controls
+5. Saving
+6. MIDI and audio
+7. Troubleshooting
+
+---
+
+## 1. Install
+
+To try it first, open the emulator. It runs the same code in your browser, with sound.
+
+To install it from the browser, use Chrome or Edge. Connect the FM-1 by USB, open the installer and press Install.
+The browser asks once to allow MIDI, so allow it. Don't unplug the cable while it writes.
+
+To install it from a terminal, run `python3 tools/fm1_install.py tomba-VERSION.fwsc` from fm1-base.
+
+To go back to the stock firmware, use the installer's last section, which writes M-VAVE's own firmware back.
+
+---
+
+## 2. Playing it
+
+TOMBA-1 is silent when you switch it on.
+
+- **Press a key.** The drone starts in that key and swells in over a few seconds. A3 gives five parts: A1 and A2
+  for the floor, E3 (the fifth), A3 and E4 on top.
+- **Press a different key.** The drone moves to the new key over MORPH (20 seconds at first). Notes the old and new
+  chords share stay where they are; the others fade out and in one at a time.
+- **Press the drone's own key.** The drone lets go and fades out. The next key starts a new one.
+- **Turn EVOLVE (K3).** At 0 the drone holds still. Turned up, every part drifts, and over a few minutes parts are
+  traded for other tones of the chord. **SPEED (K4)** makes all of that slower or faster.
+- **Press EDIT** to start over. The drone, the memory and the pulse stop and the room rings out. If you are paused,
+  it clears at once, so PLAY finds silence.
+
+---
+
+## 3. The screen
+
+The screen is a stone doorway. The key of the drone is carved inside it in big dots. During a key change the old
+letter's dots go out and the new one's come in, one by one, over the length of the change.
+
+![A key change from A to E: the letter half A and half E, eight flames, the leaving and arriving ones dim](img/screen-morph.png "A key change in progress")
+
+- **Header:** the drone's kind (OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER), the tempo (CLK when MIDI clock drives it)
+  and a square that flashes on the beat. It turns grey when paused and ice blue when frozen.
+- **Flames:** one for each part of the drone, lowest on the left, with its note under it. Parts on their way in or
+  out are dim.
+- **Bottom row:** the four knobs of the page you are on, each with its name, value and a bar. Each page has its own
+  colour.
+
+Whenever you turn a knob, its setting fills the whole screen for two seconds: the name, the value in big dots, a
+bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START OVER and SAVED fill the screen too.
+
+![EVOLVE at 70 %, filling the screen](img/screen-zoom.png "A knob turn fills the screen")
+
+---
+
+## 4. Controls
+
+| Control | Does |
+| --- | --- |
+| Keys | The first key starts the drone. Another key moves it there over MORPH. The drone's key lets it go. OCT− and OCT+ shift the keys by up to two octaves. |
+| K1 | FILTER. Left is a lowpass (LP 3.0K at power-on). The middle is OPEN. Right is a highpass up to 1.2 kHz. |
+| K2 | REVERB: how much of the room you hear (25 % at power-on) |
+| K3 | EVOLVE: how far the parts drift and how often one is traded (50 %) |
+| K4 | SPEED: how fast EVOLVE moves, 0.25× to 4× |
+| FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · PULSE (the soft kick on every beat) |
+| ENV + K1..K4 | SWELL (how long a new drone takes to come in) · FADE (how long a drone takes to leave) · DRONE (its level) · COLOR (pure sines to brighter waves) |
+| LFO + K1..K4 | CLOUD (grains read back from a seven-second memory of the drone) · STRUCTURE · TIMBRE · MEMORY (how much the memory keeps each lap) |
+| SELECT | MORPH: how long a key change takes, 2 to 120 seconds |
+| ALGO | TEMPO, 40–200 BPM, for the pulse and the echo. MIDI clock takes it over. |
+| PRESET | The drone's kind: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER. A sounding drone moves into the new kind. |
+| EDIT | Start over |
+| HOME | The drone lets go; press again and the last one returns |
+| PLAY | Play or pause. Pausing lets the room ring out. |
+| REC | Freeze: the memory stops recording and only the grain cloud plays. PLAY thaws it. |
+| SEQ | A new seed for the grain cloud |
+| SAVE | Keeps your settings across a power cycle. It is lit while there are unsaved changes. |
+| GLO | Bluetooth MIDI devices: press to list them, ALGO picks one, press again to connect. Hold for a second to switch Bluetooth off or on. |
+| MASTER | Volume |
+
+---
+
+## 5. Saving
+
+SAVE keeps every knob, the drone's kind, the octave, the seed and the Bluetooth device you connected. The drone
+itself is not kept: TOMBA-1 always starts silent.
+
+---
+
+## 6. MIDI and audio
+
+- MIDI in over USB, TRS or Bluetooth plays the keys the same way and its clock sets the tempo (Start marks the
+  downbeat).
+- The keys go out as notes over USB and Bluetooth.
+- Over USB the FM-1 is also an audio interface: the computer can record TOMBA-1.
+- With nothing in the headphone jack, the low end is rolled off below about 200 Hz so the built-in speaker stays
+  clean. Headphones and line out get the full range.
+
+TOMBA-1 also tells a screen reader what is on its screen, through the
+[FM-1 Screen Reader](https://charlesvestal.github.io/fm1-reader/).
+
+---
+
+## 7. Troubleshooting
+
+If you hear nothing, press a key and turn MASTER up. TOMBA-1 starts silent.
+
+If the installer doesn't find the FM-1, use Chrome or Edge and allow MIDI when the browser asks. Close any other
+programs that use the FM-1's MIDI port.
+
+If the FM-1 doesn't start after an install, it starts in SAFE MODE after two failed starts. USB still works, so the
+web installer can reach it: install again, or put the stock firmware back from the same page.

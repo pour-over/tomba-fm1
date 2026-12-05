@@ -1,0 +1,60 @@
+# TOMBA-1's words for a screen reader (fm1-reader): the text on the screen <TAB> what to say.
+# url: https://pour-over.github.io/tomba-fm1/words/
+TOMBA	tomba
+OPEN FIFTH	open fifth
+LOW PAD	low pad
+FIFTHS	fifths
+CLUSTER	cluster
+NONE	none
+FILTER	filter
+REVERB	reverb
+DELAY	delay
+PULSE	pulse
+DECAY	decay
+TIME	time
+COLOR	color
+DRONE	drone
+CLOUD	cloud
+STRUCTURE	structure
+TIMBRE	timbre
+MEMORY	memory
+TEMPO	tempo
+LET GO	let go
+PLAY A KEY	play a key
+A KEY	a key
+CLOCK	clock
+CLK	clock
+BPM	beats a minute
+OFF	off
+BLUETOOTH	bluetooth
+LOOKING	looking for MIDI devices
+CONNECTING	connecting
+CONNECTED	connected
+NO ANSWER	no answer
+DEVICE LOST	device lost
+NO DEVICE	no device found
+COMPUTER	computer
+COMPUTER GONE	computer gone
+BT	bluetooth
+ALGO PICKS   GLO CONNECTS	algo picks, glo connects
+GLO AGAIN CLOSES	glo again closes
+OPEN	open
+LP	low pass
+HP	high pass
+MIDI CLOCK HAS IT	midi clock has it
+EVOLVE	evolve
+SPEED	speed
+MORPH	morph
+SWELL	swell
+FADE	fade
+START OVER	start over
+BACK	back
+PLAYING	playing
+PAUSED	paused
+FROZEN	frozen
+THAWED	thawed
+FOREVER	forever
+THE ROOM RINGS OUT	the room rings out
+NOTHING TO FREEZE	nothing to freeze
+SAVED	saved
+SEED	seed

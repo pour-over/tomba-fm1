@@ -1,0 +1,9 @@
+{
+  "what": "A deep drone that evolves. Press a key and the drone starts in that key; press another and it moves there slowly, the shared notes staying. EVOLVE keeps every part drifting and SPEED sets how fast, inside a long bright room, a ping-pong echo and a soft pulse.",
+  "displayname": "TOMBA-1",
+  "author": "pourover",
+  "kinds": ["synth"],
+  "play": "https://pour-over.github.io/tomba-fm1/emu/",
+  "image": "docs/img/screen.png",
+  "color": "#F0A050"
+}

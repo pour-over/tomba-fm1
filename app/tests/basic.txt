@@ -1,0 +1,502 @@
+# TOMBA-1 in the fm1-base host simulator: tools/build.py app --host, then
+#   app/build/host/tomba_host app/tests/basic.txt app/build/host
+# boot: silent, waiting for the first key; the defaults (nothing in the jack: the speaker)
+wait 900
+expect playing 1
+expect drone 0
+expect drone_note -1
+expect voices 0
+expect reverb_pct 25
+expect evolve_pct 50
+expect speed_x10 10
+expect decay 14
+expect delay_pct 50
+expect pulse_pct 35
+expect filter_pct -22
+expect morph 20
+expect tempo 90
+expect delay_ms 500
+expect seed 7840
+expect speaker 1
+expect zoom -2
+shot boot.png
+# the first key (A3, key 4) sets the drone: five parts, its key lit, the pulse beats
+key 4 down 90
+wait 80
+key 4 up
+wait 1500
+expect drone_note 57
+expect voices 5
+expect lit 16
+wav boot.wav
+wait 3000
+wavstop
+expect peak_db_min -60
+expect beats >2
+wait 2000
+shot drone.png
+# another key (E4, key 11) moves it there over MORPH (20 s): E is the key at once, the parts cross over
+key 11 down 80
+wait 80
+key 11 up
+wait 3000
+expect drone_note 64
+expect morphing 1
+expect lit 2048
+shot morph.png
+wait 7000
+shot morph2.png
+wait 16000
+expect morphing 0
+expect voices 5
+shot morph3.png
+# K1 FILTER: toward the middle it stops at OPEN, then a highpass, back, then a lowpass. The zoom shows it
+turn K1 10
+wait 30
+expect filter_pct -2
+expect zoom 0
+shot zoom_filter.png
+turn K1 1
+wait 30
+expect filter_pct 0
+turn K1 5
+wait 30
+expect filter_pct 10
+turn K1 -5
+wait 30
+expect filter_pct 0
+turn K1 -30
+wait 30
+expect filter_pct -60
+# K2 REVERB down to nothing and up; K3 EVOLVE; K4 SPEED twice as fast
+turn K2 -30
+wait 30
+expect reverb_pct 0
+turn K2 30
+wait 30
+expect reverb_pct 30
+turn K3 10
+wait 30
+expect evolve_pct 70
+expect zoom 2
+shot zoom_evolve.png
+turn K4 8
+wait 30
+expect speed_x10 20
+shot zoom_speed.png
+# the zoom gives the screen back after a moment
+wait 2000
+expect zoom -2
+# FX held: DECAY, DELAY, TIME (right: longer, 1/4), PULSE
+press FX
+turn K1 4
+turn K2 -5
+turn K3 1
+turn K4 5
+wait 2000
+shot fx_page.png
+release FX
+expect decay 16
+expect delay_pct 40
+expect div 0
+expect delay_ms 667
+expect pulse_pct 45
+# ENV held: SWELL, FADE, COLOR; LFO held: CLOUD
+press ENV
+turn K1 8
+turn K2 -8
+turn K4 10
+wait 30
+release ENV
+expect swell_ds 80
+expect fade_ds 30
+expect color_pct 50
+press LFO
+turn K1 -2
+wait 30
+release LFO
+expect cloud_pct 87
+# SELECT: MORPH; ALGO: the tempo (and the echo with it)
+turn SELECT -8
+wait 30
+expect morph 10
+expect zoom 16
+shot zoom_morph.png
+turn ALGO 20
+wait 30
+expect tempo 110
+expect delay_ms 545
+# PRESET: the sounding drone morphs into another kind; four kinds (NONE is not among them)
+turn PRESET 1
+wait 50
+expect drone 1
+expect drone_note 64
+expect zoom -1
+shot zoom_preset.png
+turn PRESET -2
+wait 50
+expect drone 3
+turn PRESET 1
+wait 50
+expect drone 0
+# the drone's key again: it lets go; the next key (C4, key 7) sets a new one
+key 11 down 90
+wait 30
+key 11 up
+wait 50
+expect drone_note -1
+key 7 down 90
+wait 80
+key 7 up
+wait 50
+expect drone_note 60
+expect lit 128
+# HOME twice: it lets go, then it returns
+tap HOME
+wait 50
+expect drone_note -1
+tap HOME
+wait 50
+expect drone_note 60
+# EDIT starts over: the drone and the memory go; the next key starts afresh
+tap EDIT
+wait 50
+expect drone_note -1
+expect zoom -1
+shot start_over.png
+wait 3000
+expect voices 0
+key 7 down 90
+wait 80
+key 7 up
+wait 50
+expect drone_note 60
+# a key while paused: it plays again, and the drone moves there
+tap PLAY
+wait 300
+expect playing 0
+key 4 down 90
+wait 80
+key 4 up
+wait 50
+expect playing 1
+expect drone_note 57
+# MIDI clock at 100 BPM sets the tempo (the pulse's, the echo's); stopped, ALGO's 110 again
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+midi F8
+wait 23
+expect clocked 1
+expect tempo >97
+expect tempo <103
+wait 700
+expect clocked 0
+expect tempo 110
+# the headphone jack: a plug, the speaker's highpass off; out, on again
+jack in
+wait 50
+expect speaker 0
+jack out
+wait 50
+expect speaker 1
+# REC freezes, PLAY thaws and keeps playing
+tap REC
+wait 30
+expect frozen 1
+wait 2000
+shot frozen.png
+tap PLAY
+wait 30
+expect frozen 0
+expect playing 1
+# PLAY pauses; REC refuses while paused; paused, EDIT: PLAY again finds it started over
+tap PLAY
+wait 300
+expect playing 0
+tap REC
+wait 30
+expect frozen 0
+tap EDIT
+wait 50
+expect voices 0
+expect drone_note -1
+tap PLAY
+wait 1000
+expect playing 1
+expect drone_note -1
+expect voices 0
+# SAVE keeps it across a power cycle (and the power-on is silent again)
+tap SAVE
+wait 30
+expect dirty 0
+reboot
+wait 900
+expect drone 0
+expect drone_note -1
+expect decay 16
+expect delay_pct 40
+expect div 0
+expect pulse_pct 45
+expect evolve_pct 70
+expect speed_x10 20
+expect reverb_pct 30
+expect swell_ds 80
+expect fade_ds 30
+expect color_pct 50
+expect cloud_pct 87
+expect morph 10
+expect tempo 110
+expect filter_pct -60
+# MIDI in: a note sets the drone
+midi 90 45 64
+wait 1500
+expect drone_note 69
+expect voices 5
+# Bluetooth MIDI (ble_central): GLO looks, ALGO picks, GLO connects; the keys go out to the device too
+expect ble 2
+expect ble_dev 0
+tap GLO
+wait 700
+expect dev_page 1
+expect ble_dev 1
+shot devices.png
+tap GLO
+wait 500
+expect dev_page 0
+expect ble_dev 4
+expect dev_known 1
+expect dirty 1
+out
+key 4 down 90
+wait 30
+key 4 up
+wait 30
+expect_out BLE-DEV 80 39 00
+expect_out USB 80 39 00
+shot connected.png
+# remembered with SAVE: found again after a power cycle, without a press
+tap SAVE
+wait 30
+reboot
+wait 4000
+expect ble_dev 4
+expect dev_known 1
+# GLO connected: lets it go and forgets it
+tap GLO
+wait 100
+expect ble_dev 0
+expect dev_known 0
+wait 3000
+expect ble_dev 0
+# GLO held a second: Bluetooth off, and on again
+press GLO
+wait 1200
+release GLO
+wait 50
+expect ble_off 1
+expect ble 0
+tap GLO
+wait 50
+expect dev_page 0
+press GLO
+wait 1200
+release GLO
+wait 1500
+expect ble_off 0
+expect ble 2

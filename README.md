@@ -1,0 +1,167 @@
+# TOMBA-1
+
+Tomba as firmware for the M-VAVE FM-1: a deep drone that evolves. It is silent at power-on. Every key is the key: the
+first one starts the drone (A3 gives A1 A2 E3 A3 E4: the key an octave down with its fifth, a floor an octave under
+that, the key and its fifth on top). Another key moves it there over MORPH (20 s): the notes both chords share stay,
+the rest cross over one at a time. The drone's own key lets it go. It never sits still: EVOLVE drifts each part's
+level, brightness, place and pitch, and now and then trades a part for another tone of the chord; SPEED makes all of
+that slower or faster. A low, muted pulse plays on every beat under it. The drone is recorded into a 7-second memory
+loop that a seeded grain cloud reads back. Everything goes through a bright 14-second room at 25 % wet (nothing under
+300 Hz reaches it) and a ping-pong delay. A port of Tomba, pourover's re-dreamer for the browser.
+
+- [Try it in the browser](https://pour-over.github.io/tomba-fm1/emu/), with sound: the same code as the FM-1.
+- [Install it](https://pour-over.github.io/tomba-fm1/install/) from Chrome or Edge, with the FM-1 on USB.
+- [The manual](https://pour-over.github.io/tomba-fm1/manual/)
+
+Installing third-party firmware is at your own risk; the installer can put M-VAVE's own firmware back.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `app/tomba_dsp.c`, `.h` | The engine: plain C99, float only, no platform calls. Builds into the firmware and into the Mac harness. |
+| `app/app.c`, `app.h` | The FM-1 side: panel, screen, settings (fm1-base's app contract) |
+| `app/fm1.toml` | Build settings (Bluetooth MIDI on fm1-base's own stack; `headphones = true` for the speaker mode) and the site's and hubs' metadata |
+| `app/words.tsv` | The screen reader's words (fm1-reader) |
+| `app/docs/MANUAL.md`, `app/site/landing.md` | The manual and the site's front page |
+| `app/tools/render.c` | Mac harness: renders scenarios to WAV and measures them. Uses no fm1-base code. |
+| `app/tests/basic.txt` | Script for fm1-base's host simulator (125 checks) |
+| `base/` | [fm1-base](https://github.com/charlesvestal/fm1-base) `c8e0599` with felucca-bsp `18eadad`, a git submodule, MPL-2.0, unmodified |
+| `build.sh` | The build: `./build.sh`, `./build.sh --host`, `./build.sh --web`, `./build.sh --release X.Y` |
+| `firmware.json`, `fmhub.json` | What firmware hubs show (the build writes `firmware.json`) |
+
+## Signal flow
+
+```
+keys ─► the key center ─► drone (OPEN FIFTH: 4 triangles + 1 sine, up to 8 voices while a morph crosses)
+        EVOLVE: each voice's level, lowpass, pan and a few cents of pitch drift; now and then a voice is traded
+drone ─┬───────────────────────────────────────────────────────────────────────────► linear ("now")
+       └─► MEMORY 7 s loop @ 11 kHz ─► grain cloud (mulberry32, seed 7840)
+linear ⊕ cloud (CLOUD) ─┬─► dry ──────────────────────────────────────────────────────┐
+                        └─► HPF 300 Hz (24 dB/oct) ─► VAULT (8-line FDN, RT60 14 s) ×REVERB ┤
+  compressor (+7 dB makeup) ─► ping-pong DELAY (L at T, R at 2T; LP 4.5 kHz, HP 150 Hz in the loop)
+  ⊕ PULSE (sine kick, LP 110 Hz) ─► FILTER (LP .. OPEN .. HP) ─► speaker HPF 200 Hz (nothing in the jack only)
+  ─► limiter (1.5 ms lookahead; −5 dBFS headphones, −6 dBFS speaker) ─► out
+```
+
+The engine runs at 22.05 kHz and is upsampled to 44.1 kHz at the output. The pulse fades in and out with the drone
+and stops while paused or frozen. With nothing in the headphone jack (`plat_headphones()`), the output gets a 200 Hz
+highpass so the built-in speaker doesn't choke on bass; it crossfades in and out over 50 ms when you plug in or out.
+USB audio out also gets that highpass when nothing is in the jack.
+
+## Panel
+
+| Control | Does |
+| --- | --- |
+| Keys | Every key is the key. The first starts the drone (paused or frozen, it plays). Another key morphs the drone to it over MORPH. The drone's own key lets it go (over FADE); the next key starts a new one (over SWELL). The drone's key stays lit. F3–G5, OCT−/OCT+ ±2 octaves. |
+| K1 | FILTER: LP 3.0K at power-on. Left closes the lowpass toward 60 Hz; right opens it, stops at OPEN, then becomes a highpass rising to 1.2 kHz. |
+| K2 | REVERB wet 25 % (0 = OFF) |
+| K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
+| K4 | SPEED 1.0X (0.25–4): how fast EVOLVE moves |
+| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · PULSE 35 % (0 = OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
+| ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30) · FADE 6 s (a drone let go, 0.5–40) · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
+| LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
+| SELECT | MORPH 20 s (2–120): how long a new key takes |
+| ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO page it picks a Bluetooth device. |
+| PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. |
+| EDIT | Start over: the drone, the memory and the pulse go and the room rings out. Paused, it is instant, so PLAY finds silence. The next key starts afresh. |
+| HOME | The drone lets go; pressed again, the last one returns. |
+| PLAY | Play / pause. Pausing lets the room ring out. |
+| REC | Freeze forever: the loop stops recording, the playhead is pinned, only the cloud plays. PLAY thaws it. |
+| SEQ | New seed for the grain gesture |
+| SAVE | Keep everything across a power cycle (lit while there are unsaved changes). The drone is not kept: power-on is always silent. |
+| GLO | Bluetooth MIDI devices: press to list the ones around (ALGO picks), press again to connect. Connected, GLO lets it go and forgets it. Held a second: Bluetooth off / on. A device you connected is remembered once you SAVE, and found again at power-on or when it drops out. The GLO page also shows CPU % (bottom right). |
+| ARP | Nothing |
+| MASTER | Volume |
+
+Settings saved by the first drone machine (TMB4, the morning of 2026-12-05) keep the Bluetooth device, seed, octave,
+drone kind, tempo, echo TIME, FILTER, DELAY, PULSE, COLOR and DRONE level; the rest start from the new defaults.
+Older ones (TMB3) keep the Bluetooth device, seed, octave and tempo.
+
+### The screen
+
+Made to read at arm's length on the FM-1's small screen.
+
+- The header is a solid bar: the drone's kind (or TOMBA, PAUSED, FROZEN), the tempo (or CLK), a square on the beat,
+  and a BT dot. It turns ice blue when frozen and grey when paused.
+- The doorway shows the key in big dots. During a morph the old letter's dots go out and the new one's come in, each
+  at its own moment, so the stone re-carves itself over MORPH. The keystone flashes on the beat; sparks drift with
+  the grain cloud; the light follows the drone's level (cold blue when frozen).
+- A flame burns for each part of the drone, lowest on the left, with its note name under the floor. Parts arriving
+  or leaving in a morph are dim. "PLAY A KEY" when there is no drone.
+- The bottom row is the four knobs of the page you're on (a colour per page: main, FX, ENV, LFO): name, value, bar.
+- Zoom: turning anything fills the whole screen for about two seconds: its name on a coloured bar, the value in big
+  dots, a wide bar, and where the control lives (K3, FX + K1, SELECT...). Messages (START OVER, SAVED, LET GO) fill
+  it for a second and a half.
+
+MIDI in (USB or TRS) plays the keys the same way (note-offs are ignored) and its clock (with Start for the downbeat)
+drives the tempo. The keys also send their notes, on and off, over USB MIDI and Bluetooth (to a computer connected to
+the FM-1, which advertises as "FM-1" and four hex digits, or to the device GLO connected). MIDI in over Bluetooth
+plays and clocks it the same way as USB.
+
+## What was checked on the Mac (`app/tools/render.c`, 2026-12-05)
+
+- Morph, A to E: E3 and E4 stay, the other three cross one at a time over 20 s, the level steady between −21 and −24
+  dBFS. Keys changed faster than the morph never take more than 8 voices.
+- EVOLVE over 3 minutes: at 0 % the level stays within −25.0 to −21.5 dBFS and the share over 1 kHz within −18.8 to
+  −16.2 dB; at 50 % −28.2 to −24.1 dBFS and −19.7 to −15.3 dB, and the voicing had become A1 A2 B3 E4 A4; at 100 %
+  the brightness reaches −11.8 dB over 1 kHz. At SPEED 4X parts are traded sooner.
+- Start over: no click. Paused, EDIT then PLAY leaves only the room's tail (−54.6 dBFS) and the memory empty
+  (−240 dBFS); the pulse does not come back.
+- Levels at the defaults: the drone between −21 and −25 dBFS RMS. Everything maxed (COLOR, REVERB, 30 s room, DELAY, PULSE,
+  filter open): peaks −4.8 dBFS on headphones and −5.8 on the speaker.
+- Speaker mode: unplugging crossfades without a click; the speaker gets −6.8 dB under 200 Hz (shares of the whole)
+  where headphones get −3.3.
+- Delay: at 90 BPM, 3/16 is 500 ms; an impulse comes back left at 0.5 s and right at 1.0 s.
+- MIDI clock at 100 BPM: the tempo reads 99.8–100.8 and the delay follows it; beats closer than 0.1 s merge, so a
+  clock starting just after a free-run beat doesn't flam the pulse.
+- Filter: a slow sweep from LP 60 Hz to HP 1.2 kHz, no clicks.
+- Cost: about 1,250 Mac instructions per 44.1 kHz frame for the drone at the defaults with EVOLVE at 50 % (1,160
+  before EVOLVE) and about 2,460 with every voice, everything maxed. The FM-1 has roughly 8,160 cycles per frame.
+
+```bash
+cc -O2 -ffp-contract=off -std=c99 -Wall -Wno-unused-function -DTB_STANDALONE -Iapp -o build/render app/tools/render.c -lm && build/render build/wav
+```
+
+A single scenario: add its name (morph, evolve, startover, drone, oneshot, drop, pulse, delay, vault, speaker, levels,
+filter, clock, pump, stress, long, tour; cpu_idle, cpu_boot and cpu_stress under `/usr/bin/time -l`).
+
+## Building
+
+```bash
+git clone --recursive https://github.com/pour-over/tomba-fm1 && cd tomba-fm1
+```
+
+The firmware build needs Docker (the JieLi toolchain is Linux x86-64), the toolchain (`base/tools/get_toolchain.sh`),
+the three AC79 SDK files it reads (`sh app/tools/get_sdk_min.sh`) and a Python with Pillow and fonttools. See
+fm1-base's README for the details.
+
+```bash
+./build.sh
+```
+
+The host simulator runs the real app with its screen and the test script:
+
+```bash
+./build.sh --host && app/build/host/tomba_host app/tests/basic.txt app/build/host
+```
+
+The browser emulator (Emscripten 6.0.10):
+
+```bash
+./build.sh --web
+```
+
+Install over USB:
+
+```bash
+python3 base/tools/fm1_install.py app/build/tomba.fwsc
+```
+
+To go back to stock, use the installer's last section or M-VAVE's workbench, which restores the original V15. If an
+install fails and the FM-1 won't start, recover with `base/bsp/tools/fm1_rescue.sh`.
+
+## Licence
+
+TOMBA-1 is MPL-2.0 (`LICENSE`). fm1-base and felucca-bsp are MPL-2.0 too, with their own credits in `base/`.
+M-VAVE and FM-1 are trademarks of their owners; TOMBA-1 is not affiliated with M-VAVE.

@@ -1,0 +1,1495 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 pourover */
+/* TOMBA-1: the panel, the screen and the settings around the engine (tomba_dsp.c).
+ * Part of fm1-base's unity build (device/unity.c, host/plat_host.c), after the platform: gfx.c, announce.c and
+ * lib/touch.c are in scope.
+ *
+ *   A deep drone that evolves, silent at power-on. Every key is the key: the first sets the drone (the key an octave
+ *   down and a fifth over it, the octave under that for a floor, the key itself and its fifth on top); another key
+ *   moves it there over MORPH (the notes both share stay, the rest cross over one at a time); the drone's own key
+ *   lets it go. It never sits still: EVOLVE moves each part's level, light, place and pitch, and now and then trades
+ *   a part for another tone of the chord; SPEED makes all of that slower or faster. A low, muted pulse plays 4/4
+ *   under it; a long bright room and a ping-pong echo round it.
+ *
+ *   K1 FILTER (left a lowpass, the middle open, right a highpass)   K2 REVERB (wet)   K3 EVOLVE   K4 SPEED
+ *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/16)   K4 PULSE
+ *   ENV held:  K1 SWELL (a drone from nothing)   K2 FADE (a drone let go)   K3 DRONE (its level)   K4 COLOR
+ *   LFO held:  K1 CLOUD (the memory's grains)   K2 STRUCTURE   K3 TIMBRE   K4 MEMORY (kept per lap)
+ *   SELECT  MORPH: how long a new key takes        ALGO  TEMPO (MIDI clock overrides it)
+ *   PRESET  the drone: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER (a sounding one morphs into it)
+ *   EDIT    start over: the drone, the memory and the pulse go (the room rings out); the next key starts afresh
+ *   HOME    the drone lets go; pressed again, the last one returns
+ *   PLAY    play / pause (the room rings out)    REC   freeze forever / thaw    SEQ   a new seed (the grain gesture)
+ *   OCT- / OCT+  the keys' octave    SAVE  keep all of it across a power cycle    MASTER  the volume
+ *   GLO     Bluetooth MIDI: pressed, the devices around (ALGO picks one); again, connect to it; connected, again lets
+ *           it go (and forgets it). Held a second: Bluetooth off / on. The device connected is remembered (SAVE) and
+ *           found again at power-on or when it drops out. The keys go out to USB and Bluetooth; MIDI in (notes,
+ *           clock) comes from either.
+ *   The screen: a doorway with the key in it in big dots, a flame for each part of the drone with its note under it.
+ *   Whatever you touch fills the screen for a moment, large. The speaker: with nothing in the headphone jack,
+ *   nothing under ~200 Hz goes to it (fm1.toml headphones = true). */
+#include "tomba_dsp.h"
+
+/* ------------------------------------------------------------------------------------------ settings --- */
+#define SET_MAGIC 0x544D4235u                /* "TMB5": the deep drone. TMB4's carry over what still means the same
+                                              * (the drone, filter, echo, pulse, cloud, tempo, Bluetooth device);
+                                              * TMB3's the Bluetooth device, seed, octave and tempo */
+#define SET_MAGIC_TMB4 0x544D4234u
+#define SET_MAGIC_TMB3 0x544D4233u
+typedef struct {
+    uint32_t magic;
+    float filter, reverb, evolve, speed;     /* the four */
+    float decay, delay, pulse;               /* FX (TIME: div) */
+    float swell, fade, drone_lvl, color;     /* ENV */
+    float strength, structure, timbre, keep; /* LFO: Tomba's cloud */
+    float morph, tempo;                      /* SELECT, ALGO */
+    uint32_t seed;
+    int8_t octave;
+    uint8_t drone, div;
+    uint8_t ble_off;                         /* Bluetooth switched off (GLO held) */
+    char dev[21];                            /* the Bluetooth MIDI device to find again ("" none) */
+} settings_t;
+typedef struct {                             /* TMB4's (2026-12-05, the first drone machine) */
+    uint32_t magic;
+    float filter, reverb, delay, pulse;
+    float decay, feedback, color;
+    float attack, length, release, drone_lvl;
+    float strength, structure, timbre, keep;
+    float pump, tempo;
+    uint32_t seed;
+    int8_t octave;
+    uint8_t drone, hold, rate, div;
+    uint8_t ble_off;
+    char dev[21];
+} settings4_t;
+typedef struct {                             /* TMB3's */
+    uint32_t magic;
+    float strength, structure, timbre, breath, decay, filter, keep, drone_lvl, color;
+    float attack, length, spread, release;
+    float pump, tempo, shape;
+    uint32_t seed;
+    int8_t octave;
+    uint8_t drone, hold, rate;
+    uint8_t ble_off;
+    char dev[21];
+} settings3_t;
+static settings_t set;
+static uint8_t set_dirty;
+#define FEEDBACK 0.45f                       /* the echo's */
+#define FILTER_HOME tb_filter_pos(3000.0f)   /* power-on: a lowpass at 3 kHz */
+
+static void settings_defaults(void)
+{
+    uint32_t j;
+    set.magic = SET_MAGIC;
+    set.filter = FILTER_HOME;
+    set.reverb = 0.25f;
+    set.evolve = 0.5f;
+    set.speed = 1.0f;
+    set.decay = 14.0f;
+    set.delay = 0.5f;
+    set.pulse = 0.35f;
+    set.swell = 4.0f;
+    set.fade = 6.0f;
+    set.drone_lvl = 1.0f;
+    set.color = 0.3f;
+    set.strength = 0.89f;                    /* Tomba's boot macros, the cloud's */
+    set.structure = 0.71f;
+    set.timbre = 1.62f;
+    set.keep = 0.6f;
+    set.morph = 20.0f;
+    set.tempo = 90.0f;
+    set.seed = 7840u;
+    set.octave = 0;
+    set.drone = TB_DRONE_FIFTH;
+    set.div = TB_DIV_DOTTED8;
+    set.ble_off = 0;
+    for (j = 0; j < sizeof set.dev; j++)
+        set.dev[j] = 0;
+}
+
+static int in_range(float v, float lo, float hi) { return v >= lo && v <= hi; }   /* (NaN fails both) */
+static int settings_ok(void)
+{
+    return set.magic == SET_MAGIC && in_range(set.filter, -1, 1) && in_range(set.reverb, 0, 1) &&
+           in_range(set.evolve, 0, 1) && in_range(set.speed, 0.25f, 4) && in_range(set.decay, 4, 30) &&
+           in_range(set.delay, 0, 1) && in_range(set.pulse, 0, 1) && in_range(set.swell, 0.5f, 30) &&
+           in_range(set.fade, 0.5f, 40) && in_range(set.drone_lvl, 0, 1.5f) && in_range(set.color, 0, 1) &&
+           in_range(set.strength, 0, 1) && in_range(set.structure, 0, 1) && in_range(set.timbre, 0, 2) &&
+           in_range(set.keep, 0, 0.95f) && in_range(set.morph, 2, 120) && in_range(set.tempo, 40, 200) &&
+           set.octave >= -2 && set.octave <= 2 && set.drone < TB_DRONE_NONE && set.div < TB_NDIVS &&
+           set.ble_off <= 1u && set.dev[20] == 0;
+}
+
+static void push_macros(void)
+{
+    tb_macros_t m;
+    m.strength = set.strength;
+    m.structure = set.structure;
+    m.timbre = set.timbre;
+    m.breath = set.reverb;
+    m.decay = set.decay;
+    tb_set(&m);
+    tb_set_filter(set.filter);
+    tb_set_color(set.color);
+    tb_set_keep(set.keep);
+    tb_set_drone_level(set.drone_lvl);
+    tb_set_keys(TB_KEYS_CENTER);
+    tb_set_morph(set.morph, set.swell, set.fade);
+    tb_set_evolve(set.evolve);
+    tb_set_evolve_speed(set.speed);
+    tb_set_pump(0.0f, set.tempo, 0, 0.6f);   /* (no pump: the tempo for the pulse and the echo) */
+    tb_set_delay(set.delay, FEEDBACK, set.div);
+    tb_set_pulse(set.pulse);
+}
+
+int tomba_ble_off(void) { return set.ble_off; }
+
+static void keep_device(uint8_t off, const char *dev)   /* a saved Bluetooth device, carried over */
+{
+    uint32_t j;
+    set.ble_off = off <= 1u ? off : 0;
+    for (j = 0; j < sizeof set.dev - 1u; j++)
+        set.dev[j] = dev[j];
+    set.dev[sizeof set.dev - 1u] = 0;
+}
+
+void app_init(void)
+{
+    static union { settings_t s; settings4_t f; settings3_t o; } u;
+    int got = plat_store_load(OBJ_SETTINGS, &u, sizeof u);
+    if (got == (int)sizeof set && u.s.magic == SET_MAGIC) {
+        set = u.s;
+    } else {
+        settings_defaults();
+        if (got == (int)sizeof(settings4_t) && u.f.magic == SET_MAGIC_TMB4) {   /* TMB4: what still means the same */
+            keep_device(u.f.ble_off, u.f.dev);
+            set.seed = u.f.seed % 10000u;
+            if (u.f.octave >= -2 && u.f.octave <= 2)
+                set.octave = u.f.octave;
+            if (u.f.drone < TB_DRONE_NONE)
+                set.drone = u.f.drone;
+            if (u.f.div < TB_NDIVS)
+                set.div = u.f.div;
+            if (in_range(u.f.tempo, 40, 200))
+                set.tempo = u.f.tempo;
+            if (in_range(u.f.filter, -1, 1))
+                set.filter = u.f.filter;
+            if (in_range(u.f.delay, 0, 1))
+                set.delay = u.f.delay;
+            if (in_range(u.f.pulse, 0, 1))
+                set.pulse = u.f.pulse;
+            if (in_range(u.f.color, 0, 1))
+                set.color = u.f.color;
+            if (in_range(u.f.drone_lvl, 0, 1.5f))
+                set.drone_lvl = u.f.drone_lvl;
+        } else if (got == (int)sizeof(settings3_t) && u.o.magic == SET_MAGIC_TMB3) {   /* TMB3: the player's own */
+            keep_device(u.o.ble_off, u.o.dev);
+            set.seed = u.o.seed % 10000u;
+            if (u.o.octave >= -2 && u.o.octave <= 2)
+                set.octave = u.o.octave;
+            if (in_range(u.o.tempo, 40, 200))
+                set.tempo = u.o.tempo;
+        }
+    }
+    if (!settings_ok())
+        settings_defaults();
+    tb_init(set.seed);
+    push_macros();
+    tb_drone_shape(set.drone);               /* silent until the first key: it sets the drone */
+}
+
+/* ----------------------------------------------------------------------------------------------- audio --- */
+static float fbuf[2u * APP_BLOCK];
+static float gain_now;
+
+static void midi_in(void)                    /* audio interrupt: the packets that came in (notes, clock) */
+{
+    uint32_t pkt;
+    int port;
+    while (plat_midi_in(&pkt, &port))
+        tb_midi((uint8_t)(pkt >> 8), (uint8_t)(pkt >> 16), (uint8_t)(pkt >> 24));
+}
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    uint32_t i;
+    float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* MASTER, read once a block; 1.0 = full scale */
+    midi_in();
+    if (n > APP_BLOCK)
+        n = APP_BLOCK;
+    tb_render(fbuf, n);
+    for (i = 0; i < n; i++) {
+        gain_now += (gain - gain_now) * 0.004f;               /* ~5 ms: turning MASTER does not click */
+        lr[2u * i] = (int32_t)(fbuf[2u * i] * gain_now);
+        lr[2u * i + 1u] = (int32_t)(fbuf[2u * i + 1u] * gain_now);
+    }
+}
+
+void app_panic(void) { tb_panic(); }
+
+/* -------------------------------------------------------------------------------------------- text --- */
+static int text_eq(const char *a, const char *b)   /* (no libc string calls on the device) */
+{
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+static void text_cat(char *d, const char *s)
+{
+    while (*d)
+        d++;
+    while (*s)
+        *d++ = *s++;
+    *d = 0;
+}
+static void int_text(int32_t v, char *b)
+{
+    char t[12];
+    int n = 0;
+    uint32_t u = (uint32_t)(v < 0 ? -v : v);
+    do
+        t[n++] = (char)('0' + u % 10u);
+    while ((u /= 10u) && n < 11);
+    if (v < 0)
+        *b++ = '-';
+    while (n)
+        *b++ = t[--n];
+    *b = 0;
+}
+static void fix2_text(float v, char *b)      /* 0.89 -> ".89", 1.62 -> "1.62" */
+{
+    int32_t c = (int32_t)(v * 100.0f + 0.5f);
+    char t[12];
+    b[0] = 0;
+    if (c >= 100) {
+        int_text(c / 100, t);
+        text_cat(b, t);
+    }
+    t[0] = '.';
+    t[1] = (char)('0' + (c / 10) % 10);
+    t[2] = (char)('0' + c % 10);
+    t[3] = 0;
+    text_cat(b, t);
+}
+static void pct_text(float v, char *b)
+{
+    int_text((int32_t)(v * 100.0f + 0.5f), b);
+    text_cat(b, "%");
+}
+static void sec_text(float s, char *b)
+{
+    char t[12];
+    int32_t d = (int32_t)(s * 10.0f + 0.5f);
+    if (d < 100) {                            /* one decimal under 10 s */
+        int_text(d / 10, b);
+        t[0] = '.';
+        t[1] = (char)('0' + d % 10);
+        t[2] = 0;
+        text_cat(b, t);
+    } else {
+        int_text((int32_t)(s + 0.5f), b);
+    }
+    text_cat(b, "S");
+}
+static void hz_text(float hz, char *b)
+{
+    char t[12];
+    if (hz >= 1000.0f) {
+        int32_t d = (int32_t)(hz / 100.0f + 0.5f);
+        int_text(d / 10, b);
+        t[0] = '.';
+        t[1] = (char)('0' + d % 10);
+        t[2] = 0;
+        text_cat(b, t);
+        text_cat(b, "K");
+    } else {
+        int_text((int32_t)(hz + 0.5f), b);
+    }
+}
+
+static void filter_text(char *b)             /* "LP 1.0K", "OPEN", "HP 450" */
+{
+    char t[12];
+    b[0] = 0;
+    if (set.filter == 0.0f) {
+        text_cat(b, "OPEN");
+        return;
+    }
+    text_cat(b, set.filter < 0.0f ? "LP " : "HP ");
+    hz_text((float)(int32_t)(tb_filter_hz(set.filter) + 0.5f), t);   /* (1 kHz reads 1.0K) */
+    text_cat(b, t);
+}
+
+static const char *const DRONE_NAME[TB_NDRONES] = {"OPEN FIFTH", "LOW PAD", "FIFTHS", "CLUSTER", "NONE"};
+static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+static const char *const DIV_NAME[TB_NDIVS] = {"1/4", "3/16", "1/8", "1/16"};   /* the echo, a note value */
+
+/* -------------------------------------------------------------------------------------------- the UI --- */
+static struct {
+    char msg[2][24];                         /* the last message: a name and what it says */
+    uint32_t zoom_until;                     /* the screen is the zoom until then (0: not) */
+    int32_t zoom_k;                          /* the setting it shows, -1 the message */
+    uint32_t keys, btn;
+    uint8_t page;                            /* 0 the four; FX, ENV or LFO held: 1, 2, 3 */
+    uint8_t params_dirty, had_drone, speaker, was_zoom;
+    int16_t last_drone;                      /* the drone's note the screen last knew */
+    uint32_t frame_n, params_at;
+    uint32_t beat_seen, beat_at;             /* the pulse's beats counted; when the last one fell */
+    float glow;                              /* the drone's level, eased: the doorway's light */
+    uint8_t dev_page;                        /* GLO: the Bluetooth MIDI devices around, listed (lib/btdev) */
+    uint32_t glo_t;                          /* GLO went down (0: not held, or its hold already acted) */
+    uint32_t dev_at;                         /* the page's last touch: it closes itself after 30 s */
+    uint32_t seek_t0, seek_after;            /* finding the remembered device: this scan's start; not before */
+} ui;
+
+static void announce(const char *a, const char *b)   /* to a screen reader (announce.c, fm1-reader) only */
+{
+    char t[48];
+    if (ann_on()) {
+        t[0] = 0;
+        text_cat(t, a);
+        if (b && b[0]) {
+            text_cat(t, " ");
+            text_cat(t, b);
+        }
+        ann_say(t, 0, ANN_NOW);
+    }
+}
+
+void app_say(const char *a, const char *b)   /* a message: it fills the screen a moment, and is said */
+{
+    uint32_t i;
+    for (i = 0; i < 23u && a && a[i]; i++)
+        ui.msg[0][i] = a[i];
+    ui.msg[0][i] = 0;
+    for (i = 0; i < 23u && b && b[i]; i++)
+        ui.msg[1][i] = b[i];
+    ui.msg[1][i] = 0;
+    ui.zoom_k = -1;
+    ui.zoom_until = (plat_ms() + 1500u) | 1u;
+    ui.params_dirty = 1;
+    announce(ui.msg[0], ui.msg[1]);
+}
+
+static void speak(void)                      /* a screen reader that has just started listening hears the state */
+{
+    char t[96], v[12];
+    if (ann_on() && ann_where()) {
+        t[0] = 0;
+        text_cat(t, APP_NAME ". ");
+        text_cat(t, DRONE_NAME[set.drone]);
+        text_cat(t, ". REVERB ");
+        pct_text(set.reverb, v);
+        text_cat(t, v);
+        text_cat(t, ". EVOLVE ");
+        pct_text(set.evolve, v);
+        text_cat(t, v);
+        text_cat(t, ". TEMPO ");
+        int_text((int32_t)(tb_tempo() + 0.5f), v);
+        text_cat(t, v);
+        text_cat(t, tb_frozen() ? ". FROZEN" : tb_playing() ? ". PLAYING" : ". PAUSED");
+        ann_say(t, 0, ANN_NOW);
+    }
+    ann_tick(plat_ms());
+}
+
+enum { K_FILTER, K_REVERB, K_EVOLVE, K_SPEED, K_DECAY, K_DELAY, K_TIME, K_PULSE, K_SWELL, K_FADE, K_DRONE, K_COLOR,
+       K_CLOUD, K_STRUCTURE, K_TIMBRE, K_MEMORY, K_MORPH, K_TEMPO, K_ALL };
+static const char *const KNOB_NAME[K_ALL] = {"FILTER", "REVERB", "EVOLVE", "SPEED",
+                                             "DECAY", "DELAY", "TIME", "PULSE",
+                                             "SWELL", "FADE", "DRONE", "COLOR",
+                                             "CLOUD", "STRUCTURE", "TIMBRE", "MEMORY",
+                                             "MORPH", "TEMPO"};
+static const char *const KNOB_WHERE[K_ALL] = {"K1", "K2", "K3", "K4", "FX + K1", "FX + K2", "FX + K3", "FX + K4",
+                                              "ENV + K1", "ENV + K2", "ENV + K3", "ENV + K4",
+                                              "LFO + K1", "LFO + K2", "LFO + K3", "LFO + K4", "SELECT", "ALGO"};
+
+static void off_or_pct(float v, char *b)
+{
+    if (v <= 0.0f) {
+        b[0] = 0;
+        text_cat(b, "OFF");
+    } else {
+        pct_text(v, b);
+    }
+}
+
+static void speed_text(float x, char *b)     /* 0.25 -> "0.3X", 1 -> "1.0X", 4 -> "4.0X" */
+{
+    int32_t d = (int32_t)(x * 10.0f + 0.5f);
+    char t[4];
+    int_text(d / 10, b);
+    t[0] = '.';
+    t[1] = (char)('0' + d % 10);
+    t[2] = 'X';
+    t[3] = 0;
+    text_cat(b, t);
+}
+
+static void knob_value(int32_t k, char *b)
+{
+    b[0] = 0;
+    switch (k) {
+    case K_FILTER: filter_text(b); break;
+    case K_REVERB: off_or_pct(set.reverb, b); break;
+    case K_EVOLVE: off_or_pct(set.evolve, b); break;
+    case K_SPEED: speed_text(set.speed, b); break;
+    case K_DECAY: sec_text(set.decay, b); break;
+    case K_DELAY: off_or_pct(set.delay, b); break;
+    case K_TIME: text_cat(b, DIV_NAME[set.div]); break;
+    case K_PULSE: off_or_pct(set.pulse, b); break;
+    case K_SWELL: sec_text(set.swell, b); break;
+    case K_FADE: sec_text(set.fade, b); break;
+    case K_DRONE: pct_text(set.drone_lvl, b); break;
+    case K_COLOR: pct_text(set.color, b); break;
+    case K_CLOUD: pct_text(set.strength, b); break;
+    case K_STRUCTURE: pct_text(set.structure, b); break;
+    case K_TIMBRE: fix2_text(set.timbre, b); break;
+    case K_MEMORY: pct_text(set.keep, b); break;
+    case K_MORPH: sec_text(set.morph, b); break;
+    default: int_text((int32_t)(tb_tempo() + 0.5f), b); break;
+    }
+}
+
+static float lg2(float x)                    /* log2, near enough for a bar (x > 0) */
+{
+    union { float f; uint32_t u; } b;
+    int32_t e;
+    float m;
+    b.f = x;
+    e = (int32_t)((b.u >> 23) & 255u) - 127;
+    b.u = (b.u & 0x7FFFFFu) | 0x3F800000u;
+    m = b.f - 1.0f;
+    return (float)e + m * (1.3466f - 0.3466f * m);
+}
+
+static float knob_norm(int32_t k)            /* where its bar reaches, 0..1 (the FILTER: 0.5 is open) */
+{
+    float v;
+    switch (k) {
+    case K_FILTER: v = 0.5f + 0.5f * set.filter; break;
+    case K_REVERB: v = set.reverb; break;
+    case K_EVOLVE: v = set.evolve; break;
+    case K_SPEED: v = 0.5f + 0.25f * lg2(set.speed); break;
+    case K_DECAY: v = (set.decay - 4.0f) / 26.0f; break;
+    case K_DELAY: v = set.delay; break;
+    case K_TIME: v = (float)(TB_NDIVS - 1 - set.div) / (float)(TB_NDIVS - 1); break;   /* longer: further */
+    case K_PULSE: v = set.pulse; break;
+    case K_SWELL: v = lg2(set.swell / 0.5f) / lg2(60.0f); break;
+    case K_FADE: v = lg2(set.fade / 0.5f) / lg2(80.0f); break;
+    case K_DRONE: v = set.drone_lvl / 1.5f; break;
+    case K_COLOR: v = set.color; break;
+    case K_CLOUD: v = set.strength; break;
+    case K_STRUCTURE: v = set.structure; break;
+    case K_TIMBRE: v = set.timbre / 2.0f; break;
+    case K_MEMORY: v = set.keep / 0.95f; break;
+    case K_MORPH: v = lg2(set.morph / 2.0f) / lg2(60.0f); break;
+    default: v = (tb_tempo() - 40.0f) / 160.0f; break;
+    }
+    return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+static float stepf(float v, int32_t e, float step, float lo, float hi)
+{
+    v += (float)e * step;
+    return v < lo ? lo : v > hi ? hi : v;
+}
+static float stepx(float v, int32_t e, float ratio, float lo, float hi)   /* multiplicative steps */
+{
+    while (e > 0) {
+        v *= ratio;
+        e--;
+    }
+    while (e < 0) {
+        v /= ratio;
+        e++;
+    }
+    return v < lo ? lo : v > hi ? hi : v;
+}
+#define EIGHTH_OCT 1.0905077f                /* a step of 2^(1/8) */
+
+static void knob_turn(int32_t k, int32_t e)
+{
+    char t[12];
+    switch (k) {
+    case K_FILTER: {                         /* crossing the middle, it stops at OPEN */
+        float was = set.filter;
+        set.filter = stepf(set.filter, e, 0.02f, -1, 1);
+        if ((was < 0.0f && set.filter > 0.0f) || (was > 0.0f && set.filter < 0.0f) ||
+            (set.filter > -0.005f && set.filter < 0.005f))
+            set.filter = 0.0f;
+        break;
+    }
+    case K_REVERB: set.reverb = stepf(set.reverb, e, 0.01f, 0, 1); break;
+    case K_EVOLVE: set.evolve = stepf(set.evolve, e, 0.02f, 0, 1); break;
+    case K_SPEED: set.speed = stepx(set.speed, e, EIGHTH_OCT, 0.25f, 4); break;
+    case K_DECAY: set.decay = stepf(set.decay, e, 0.5f, 4, 30); break;
+    case K_DELAY: set.delay = stepf(set.delay, e, 0.02f, 0, 1); break;
+    case K_TIME: set.div = (uint8_t)clamp((int32_t)set.div + (e > 0 ? -1 : 1), 0, TB_NDIVS - 1); break;   /* right: longer */
+    case K_PULSE: set.pulse = stepf(set.pulse, e, 0.02f, 0, 1); break;
+    case K_SWELL: set.swell = stepx(set.swell, e, EIGHTH_OCT, 0.5f, 30); break;
+    case K_FADE: set.fade = stepx(set.fade, e, EIGHTH_OCT, 0.5f, 40); break;
+    case K_DRONE: set.drone_lvl = stepf(set.drone_lvl, e, 0.02f, 0, 1.5f); break;
+    case K_COLOR: set.color = stepf(set.color, e, 0.02f, 0, 1); break;
+    case K_CLOUD: set.strength = stepf(set.strength, e, 0.01f, 0, 1); break;
+    case K_STRUCTURE: set.structure = stepf(set.structure, e, 0.01f, 0, 1); break;
+    case K_TIMBRE: set.timbre = stepf(set.timbre, e, 0.02f, 0, 2); break;
+    case K_MEMORY: set.keep = stepf(set.keep, e, 0.05f, 0, 0.95f); break;
+    case K_MORPH: set.morph = stepx(set.morph, e, EIGHTH_OCT, 2, 120); break;
+    default: set.tempo = stepf(set.tempo, e, 1.0f, 40, 200); break;
+    }
+    push_macros();
+    set_dirty = 1;
+    ui.params_dirty = 1;
+    knob_value(k, t);
+    if (k == K_TEMPO && tb_clocked()) {
+        app_say("TEMPO", "MIDI CLOCK HAS IT");
+        return;
+    }
+    ui.zoom_k = k;                           /* the screen is this setting, large, a moment */
+    ui.zoom_until = (plat_ms() + 1800u) | 1u;
+    announce(KNOB_NAME[k], t);
+}
+
+static void summon(void)                     /* Tomba: summoning a drone thaws time */
+{
+    if (tb_frozen())
+        tb_freeze(0);
+    if (!tb_playing())
+        tb_play(1);
+    ui.params_dirty = 1;
+}
+
+/* ---------------------------------------------------------------------------------------- Bluetooth --- */
+static void ble_toggle(void)                 /* GLO held: off ends every link, the radio quiet; kept with SAVE */
+{
+    set.ble_off = (uint8_t)!set.ble_off;
+    set_dirty = 1;
+    ui.dev_page = 0;
+    plat_ble_enable(!set.ble_off);
+    app_say("BLUETOOTH", set.ble_off ? "OFF" : "ON");
+}
+static void dev_say(void)                    /* the device ALGO points at */
+{
+    char name[21];
+    if (btdev_found(btdev_pick(), name, 0))
+        app_say("DEVICE", name);
+    else
+        app_say("BLUETOOTH", "LOOKING");
+}
+static void dev_button(void)                 /* GLO: look; then connect the pick; connected, let it go */
+{
+    int ev;
+    if (!btdev_busy() && !ui.dev_page) {
+        ui.dev_page = 1;
+        ui.dev_at = plat_ms();
+        app_say("BLUETOOTH", "LOOKING");
+        return;
+    }
+    ev = btdev_save();
+    ui.dev_page = 0;
+    if (ev == BTDEV_LET_GO) {                /* let go by hand: not looked for again */
+        app_say("LET GO", btdev_name());
+        if (set.dev[0]) {
+            set.dev[0] = 0;
+            set_dirty = 1;
+        }
+    } else {
+        app_say(ev == BTDEV_CONNECTING ? "CONNECTING" : "BLUETOOTH", ev == BTDEV_CONNECTING ? btdev_name() : "NO DEVICE");
+    }
+}
+static void ble_frame(void)                  /* main loop: the page's scan, finding the remembered device, the news */
+{
+    static int found;
+    uint32_t now = plat_ms();
+    int seek, ev, n, i;
+    char name[21];
+    if (!FM1B_BLE)
+        return;
+    if (ui.dev_page && now - ui.dev_at > 30000u) {
+        ui.dev_page = 0;
+        ui.params_dirty = 1;
+    }
+    /* the remembered device, looked for in scans of 15 s, 5 s apart (a full list starts afresh), while nothing else
+     * holds the one link */
+    seek = FM1B_BLE_CENTRAL && !set.ble_off && set.dev[0] && !ui.dev_page && !btdev_busy() && !plat_ble_connected() &&
+           (int32_t)(now - ui.seek_after) >= 0;
+    if (seek && !ui.seek_t0)
+        ui.seek_t0 = now | 1u;
+    else if (!seek)
+        ui.seek_t0 = 0;
+    if (seek && now - ui.seek_t0 > 15000u) {
+        ui.seek_after = now + 5000u;
+        ui.seek_t0 = 0;
+        seek = 0;
+    }
+    btdev_page((ui.dev_page || seek) && !set.ble_off);
+    n = btdev_count();
+    if (seek)
+        for (i = 0; i < n; i++)
+            if (btdev_found(i, name, 0) && text_eq(name, set.dev)) {
+                btdev_choose(i);
+                if (btdev_save() == BTDEV_CONNECTING)
+                    app_say("CONNECTING", set.dev);
+                break;
+            }
+    if (ui.dev_page && n != found) {         /* the list grew: the first one found is named at once */
+        if (!found && n)
+            dev_say();
+        ui.params_dirty = 1;
+    }
+    found = ui.dev_page ? n : 0;
+    while ((ev = btdev_event()) != BTDEV_NONE) {
+        switch (ev) {
+        case BTDEV_CONNECTED:
+            if (!text_eq(set.dev, btdev_name())) {   /* remembered (SAVE keeps it across a power cycle) */
+                const char *d = btdev_name();
+                uint32_t j;
+                for (j = 0; j < sizeof set.dev - 1u && d[j]; j++)
+                    set.dev[j] = d[j];
+                while (j < sizeof set.dev)
+                    set.dev[j++] = 0;
+                set_dirty = 1;
+            }
+            app_say("CONNECTED", btdev_name());
+            break;
+        case BTDEV_NO_ANSWER:
+            ui.seek_after = now + 5000u;
+            app_say("NO ANSWER", btdev_name());
+            break;
+        case BTDEV_LOST:
+            ui.seek_after = now + 2000u;
+            app_say("DEVICE LOST", btdev_name());
+            break;
+        case BTDEV_COMPUTER:
+            app_say("BLUETOOTH", "COMPUTER");
+            break;
+        case BTDEV_COMPUTER_GONE:
+            app_say("BLUETOOTH", "COMPUTER GONE");
+            break;
+        default:
+            break;
+        }
+        ui.params_dirty = 1;
+    }
+}
+
+static void input(void)
+{
+    uint32_t keys, btn = plat_buttons(), k;
+    int32_t e, first = 53 + 12 * set.octave;
+    uint8_t speaker;
+    touch_poll();
+    keys = touch_keys();
+    ui.page = (uint8_t)((btn >> B_FX) & 1u ? 1 : (btn >> B_ENV) & 1u ? 2 : (btn >> B_LFO) & 1u ? 3 : 0);
+    for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
+        uint32_t bit = 1u << k;
+        uint32_t note = (uint32_t)(first + (int32_t)k);
+        if ((keys & bit) && !(ui.keys & bit)) {
+            uint32_t v = touch_vel(k);
+            if (tb_drone_note() != (int)note)
+                summon();                    /* a key wakes it: paused or frozen, it plays */
+            tb_note_on((int)note, (float)v / 127.0f);   /* (the engine: the key, a morph there, or its let-go) */
+            plat_midi_send(0x09u | 0x90u << 8 | note << 16 | v << 24, TO_USB | TO_BLE);
+        } else if (!(keys & bit) && (ui.keys & bit)) {
+            plat_midi_send(0x08u | 0x80u << 8 | note << 16, TO_USB | TO_BLE);
+        }
+    }
+    if (tb_drone_note() >= 0)
+        ui.had_drone = 1;
+    for (k = 0; k < NB; k++) {
+        uint32_t bit = 1u << k;
+        if (!(btn & bit) || (ui.btn & bit))
+            continue;
+        switch (k) {
+        case B_PLAY:                         /* the transport outranks the freeze */
+            if (tb_frozen()) {
+                tb_freeze(0);
+                tb_play(1);
+            } else {
+                tb_play(!tb_playing());
+            }
+            app_say(tb_playing() ? "PLAYING" : "PAUSED", tb_playing() ? "" : "THE ROOM RINGS OUT");
+            break;
+        case B_REC:                          /* nothing to freeze while paused */
+            if (!tb_playing() && !tb_frozen()) {
+                app_say("PAUSED", "NOTHING TO FREEZE");
+            } else {
+                tb_freeze(!tb_frozen());
+                app_say(tb_frozen() ? "FROZEN" : "THAWED", tb_frozen() ? "FOREVER" : "");
+            }
+            break;
+        case B_SEQ: {
+            char t[12];
+            set.seed = (plat_ms() * 2654435761u ^ set.seed * 40503u) % 10000u;
+            tb_reseed(set.seed);
+            set_dirty = 1;
+            int_text((int32_t)set.seed, t);
+            app_say("SEED", t);
+            break;
+        }
+        case B_HOME:                         /* the drone lets go; pressed again, it returns */
+            if (tb_drone_note() >= 0) {
+                tb_drone_let_go();
+                app_say("LET GO", "");
+            } else if (ui.had_drone) {
+                summon();
+                tb_drone_again();
+                app_say("BACK", DRONE_NAME[set.drone]);
+            } else {
+                app_say("DRONE", "PLAY A KEY");
+            }
+            break;
+        case B_OCTDN:
+        case B_OCTUP: {
+            int32_t o = clamp(set.octave + (k == B_OCTUP ? 1 : -1), -2, 2);
+            char t[4];
+            if (o != set.octave) {           /* (no note-offs owed: the drone ignores key up) */
+                set.octave = (int8_t)o;
+                set_dirty = 1;
+                t[0] = o < 0 ? '-' : '+';
+                t[1] = (char)('0' + (o < 0 ? -o : o));
+                t[2] = 0;
+                app_say("OCTAVE", o ? t : "0");
+            }
+            break;
+        }
+        case B_EDIT:                         /* start over: all of it goes, the room rings out */
+            if (tb_frozen())
+                tb_freeze(0);
+            tb_start_over();
+            app_say("START OVER", "");
+            break;
+        case B_GLO:                          /* acted on at release; held a second, Bluetooth off / on */
+            if (FM1B_BLE)
+                ui.glo_t = plat_ms() | 1u;
+            break;
+        case B_SAVE:
+            if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+                set_dirty = 0;
+                app_say("SAVED", "");
+            } else {
+                app_say("SAVE", "FAILED");
+            }
+            break;
+        default:
+            break;
+        }
+    }
+    if (ui.glo_t) {
+        if (btn >> B_GLO & 1u) {
+            if (plat_ms() - ui.glo_t >= 1000u) {
+                ui.glo_t = 0;
+                ble_toggle();
+            }
+        } else {
+            ui.glo_t = 0;
+            if (set.ble_off)
+                app_say("BLUETOOTH", "OFF");
+            else if (FM1B_BLE_CENTRAL)
+                dev_button();
+        }
+    }
+    for (k = 0; k < 4u; k++)                 /* K1..K4: the four, or a held page's four */
+        if ((e = plat_enc((int)(EN_K1 + k))) != 0)
+            knob_turn((int32_t)k + 4 * ui.page, e);
+    if ((e = plat_enc(EN_SELECT)) != 0)      /* MORPH */
+        knob_turn(K_MORPH, e);
+    if ((e = plat_enc(EN_PRESET)) != 0) {    /* the drone's kind: a sounding one morphs into it */
+        set.drone = (uint8_t)((set.drone + (uint32_t)(e % TB_DRONE_NONE + TB_DRONE_NONE)) % TB_DRONE_NONE);
+        set_dirty = 1;
+        if (tb_drone_note() >= 0)
+            summon();
+        tb_drone_shape(set.drone);
+        app_say("DRONE", DRONE_NAME[set.drone]);
+    }
+    if ((e = plat_enc(EN_ALGO)) != 0 && ui.dev_page) {   /* the page up: ALGO picks the device */
+        btdev_choose(btdev_pick() + (e > 0 ? 1 : -1));
+        ui.dev_at = plat_ms();
+        dev_say();
+    } else if (e != 0) {                     /* the TEMPO */
+        knob_turn(K_TEMPO, e);
+    }
+    speaker = (uint8_t)(plat_headphones() != 1);   /* nothing in the jack (or not read yet): the speaker */
+    if (speaker != ui.speaker) {
+        ui.speaker = speaker;
+        tb_set_speaker(speaker);
+    }
+    if (keys != ui.keys || btn != ui.btn)
+        ui.params_dirty = 1;
+    ui.keys = keys;
+    ui.btn = btn;
+    plat_glow(1);
+    plat_leds((tb_playing() ? 1u << B_PLAY : 0u) | (tb_frozen() ? 1u << B_REC : 0u) |
+              (set_dirty ? 1u << B_SAVE : 0u) | (btn & (1u << B_FX | 1u << B_ENV | 1u << B_LFO)) |
+              (ui.dev_page || btdev_ready() ? 1u << B_GLO : 0u),
+              keys | tb_lit(first, NKEYS));  /* the drone's key stays lit */
+}
+
+void app_input_only(void) { input(); }
+
+/* --------------------------------------------------------------------------------------------- the screen --- */
+/* Made for its size (240 x 240 on a small panel, at arm's length): few things, large. A solid bar on top; a doorway
+ * with the key in it in big dots, a flame for each part of the drone with its note under it; the page's four
+ * settings at the foot. Whatever you touch fills the whole screen for a moment: its name on a bar, its value in big
+ * dots, a fat bar for where it sits. */
+#define HDR_H 30
+#define SCENE_Y 30
+#define FOOT_Y 176
+#define KNOB_Y FOOT_Y                        /* (the device page's rows) */
+#define AX 120                               /* the arch: its centre, its spring line, its radii */
+#define AY 94
+#define ARI 46
+#define ARO 60
+#define ARCH_TOP (AY - ARO)
+#define FLOOR 146
+#define C_SOOT RGB(13, 10, 8)
+#define C_PANEL RGB(11, 9, 8)
+#define C_EARTH RGB(26, 20, 16)
+#define C_STONE RGB(78, 70, 62)
+#define C_STONE_HI RGB(132, 120, 104)
+#define C_MORTAR RGB(44, 38, 33)
+#define C_TRACK RGB(52, 46, 40)
+#define C_FAINT RGB(120, 108, 92)
+#define C_BONE RGB(232, 218, 192)
+#define C_WAX RGB(196, 182, 156)
+#define C_AMBER RGB(255, 180, 86)
+#define C_FLAME RGB(255, 226, 150)
+#define C_EMBER RGB(222, 92, 46)
+#define C_OXBLOOD RGB(156, 67, 52)
+#define C_SAGE RGB(140, 176, 120)
+#define C_ICE RGB(150, 200, 236)
+#define C_GHOST RGB(34, 28, 24)              /* the big dots' unlit cells */
+
+static const uint16_t PAGE_HUE[4] = {RGB(236, 206, 150), RGB(240, 160, 80), RGB(226, 120, 96), RGB(144, 184, 124)};
+
+static uint16_t mix565(int32_t r0, int32_t g0, int32_t b0, int32_t r1, int32_t g1, int32_t b1, int32_t t)   /* t 0..256 */
+{
+    int32_t r, g, b;
+    t = t < 0 ? 0 : t > 256 ? 256 : t;
+    r = r0 + (r1 - r0) * t / 256;
+    g = g0 + (g1 - g0) * t / 256;
+    b = b0 + (b1 - b0) * t / 256;
+    return RGB(r, g, b);
+}
+
+static void strip_begin(int32_t sy, int32_t h, uint16_t bg)   /* a strip of the screen, drawn in screen rows */
+{
+    cv_begin(240, (uint32_t)h, bg);
+    cv_oy = -sy;
+}
+
+static int32_t tri8(uint32_t x)              /* a triangle wave, -64..63 over 256 */
+{
+    int32_t v = (int32_t)(x & 255u);
+    return v < 128 ? v - 64 : 191 - v;
+}
+
+static int32_t isqrt(int32_t v)
+{
+    int32_t r = 0;
+    while ((r + 1) * (r + 1) <= v)
+        r++;
+    return r;
+}
+
+static int8_t arch_wo[FLOOR - ARCH_TOP + 1], arch_wi[FLOOR - ARCH_TOP + 1];   /* each row's half-widths: the
+                                                                               * stone's, the opening's (-1: none) */
+static void arch_init(void)
+{
+    int32_t y;
+    for (y = ARCH_TOP; y <= FLOOR; y++) {
+        int32_t dy = AY - y, i = y - ARCH_TOP;
+        arch_wo[i] = (int8_t)(dy <= 0 ? ARO : isqrt(ARO * ARO + ARO - dy * dy));
+        arch_wi[i] = (int8_t)(dy <= 0 ? ARI : dy <= ARI ? isqrt(ARI * ARI + ARI - dy * dy) : -1);
+    }
+}
+
+/* ---- the big dots: a 5 x 7 face, a row a byte, bit 4 the left column */
+static const char DM_CH[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789%./#+-:?";
+static const uint8_t DM[][7] = {
+    {14, 17, 17, 31, 17, 17, 17}, {30, 17, 17, 30, 17, 17, 30}, {14, 17, 16, 16, 16, 17, 14},   /* A B C */
+    {28, 18, 17, 17, 17, 18, 28}, {31, 16, 16, 30, 16, 16, 31}, {31, 16, 16, 30, 16, 16, 16},   /* D E F */
+    {14, 17, 16, 23, 17, 17, 15}, {17, 17, 17, 31, 17, 17, 17}, {14, 4, 4, 4, 4, 4, 14},         /* G H I */
+    {7, 2, 2, 2, 2, 18, 12}, {17, 18, 20, 24, 20, 18, 17}, {16, 16, 16, 16, 16, 16, 31},         /* J K L */
+    {17, 27, 21, 21, 17, 17, 17}, {17, 17, 25, 21, 19, 17, 17}, {14, 17, 17, 17, 17, 17, 14},   /* M N O */
+    {30, 17, 17, 30, 16, 16, 16}, {14, 17, 17, 17, 21, 18, 13}, {30, 17, 17, 30, 20, 18, 17},   /* P Q R */
+    {15, 16, 16, 14, 1, 1, 30}, {31, 4, 4, 4, 4, 4, 4}, {17, 17, 17, 17, 17, 17, 14},           /* S T U */
+    {17, 17, 17, 17, 17, 10, 4}, {17, 17, 17, 21, 21, 21, 10}, {17, 17, 10, 4, 10, 17, 17},     /* V W X */
+    {17, 17, 17, 10, 4, 4, 4}, {31, 1, 2, 4, 8, 16, 31},                                         /* Y Z */
+    {14, 17, 19, 21, 25, 17, 14}, {4, 12, 4, 4, 4, 4, 14}, {14, 17, 1, 2, 4, 8, 31},             /* 0 1 2 */
+    {31, 2, 4, 2, 1, 17, 14}, {2, 6, 10, 18, 31, 2, 2}, {31, 16, 30, 1, 1, 17, 14},               /* 3 4 5 */
+    {6, 8, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8}, {14, 17, 17, 14, 17, 17, 14},             /* 6 7 8 */
+    {14, 17, 17, 15, 1, 2, 12},                                                                   /* 9 */
+    {24, 25, 2, 4, 8, 19, 3}, {0, 0, 0, 0, 0, 12, 12}, {0, 1, 2, 4, 8, 16, 0},                    /* % . / */
+    {10, 10, 31, 10, 31, 10, 10}, {0, 4, 4, 31, 4, 4, 0}, {0, 0, 0, 31, 0, 0, 0},                 /* # + - */
+    {0, 12, 12, 0, 12, 12, 0}, {14, 17, 1, 2, 4, 0, 4},                                           /* : ? */
+};
+static const uint8_t *dm_glyph(char c)       /* 0: a space */
+{
+    uint32_t i;
+    if (c == ' ')
+        return 0;
+    if (c >= 'a' && c <= 'z')
+        c = (char)(c - 32);
+    for (i = 0; DM_CH[i]; i++)
+        if (DM_CH[i] == c)
+            return DM[i];
+    return DM[sizeof DM_CH - 2u];            /* '?' */
+}
+static void dm_span(const uint8_t *g, int32_t *l, int32_t *r)   /* the lit columns, first and last */
+{
+    uint32_t m = 0, j;
+    for (j = 0; j < 7u; j++)
+        m |= g[j];
+    *l = 0;
+    *r = -1;
+    for (j = 0; j < 5u; j++)
+        if (m >> (4u - j) & 1u) {
+            if (*r < 0)
+                *l = (int32_t)j;
+            *r = (int32_t)j;
+        }
+}
+static int32_t dm_cells(const char *s)       /* the width in cells, proportional */
+{
+    int32_t n = 0, l, r;
+    for (; *s; s++) {
+        const uint8_t *g = dm_glyph(*s);
+        if (!g) {
+            n += 3;
+            continue;
+        }
+        dm_span(g, &l, &r);
+        n += r - l + 2;
+    }
+    return n > 0 ? n - 1 : 0;
+}
+static void dm_dot(int32_t x, int32_t y, int32_t d, uint16_t c)   /* a dot, its corners rounded when large */
+{
+    if (d >= 4) {
+        cv_rect(x + 1, y, d - 2, d, c);
+        cv_rect(x, y + 1, d, d - 2, c);
+    } else {
+        cv_rect(x, y, d, d, c);
+    }
+}
+/* big (pitch 8 and up): round dots with gaps, the unlit ones ghosted if asked. Smaller: solid blocks, so the
+ * letters stay bold rather than going to a spray of specks */
+static void dm_text(int32_t x, int32_t y, const char *s, int32_t pitch, uint16_t on, uint16_t off, int ghost)
+{
+    int32_t l, r, i, j, big = pitch >= 8, d = big ? pitch - 2 : pitch;
+    for (; *s; s++) {
+        const uint8_t *g = dm_glyph(*s);
+        if (!g) {
+            x += 3 * pitch;
+            continue;
+        }
+        dm_span(g, &l, &r);
+        for (j = 0; j < 7; j++)
+            for (i = l; i <= r; i++) {
+                int32_t px = x + (i - l) * pitch, py = y + j * pitch;
+                if (g[j] >> (4 - i) & 1u) {
+                    if (big)
+                        dm_dot(px, py, d, on);
+                    else
+                        cv_rect(px, py, d, d, on);
+                } else if (ghost && big) {
+                    dm_dot(px, py, d, off);
+                }
+            }
+        x += (r - l + 2) * pitch;
+    }
+}
+
+static uint32_t cell_hash(uint32_t i)        /* each dot's own moment in a morph, 0..255 */
+{
+    i = i * 2654435761u + 0x7F4A7C15u;
+    i ^= i >> 15;
+    i *= 2246822519u;
+    return i >> 24;
+}
+
+/* the key in the doorway: its letter in big dots (and a smaller sharp). A morph takes the old one's dots out and
+ * puts the new one's in, each at its own moment, so the stone re-carves itself over MORPH */
+static void draw_key(int32_t d, int32_t from, int32_t p, int32_t lit, int frozen)
+{
+    const char *nn = NOTE_NAME[d % 12], *on = from >= 0 ? NOTE_NAME[from % 12] : "";
+    const uint8_t *gn = dm_glyph(nn[0]), *go = on[0] ? dm_glyph(on[0]) : 0, *gs = dm_glyph('#');
+    int sn = nn[1] == '#', so = on[0] && on[1] == '#';
+    int32_t P = 8, Q = 4, w = 5 * P - 2 + (sn || so ? 3 + 5 * Q : 0), x0 = AX - w / 2, y0 = 58, i, j;
+    for (j = 0; j < 7; j++)
+        for (i = 0; i < 5; i++) {
+            int a = gn[j] >> (4 - i) & 1, b = go ? go[j] >> (4 - i) & 1 : 0, show;
+            uint32_t h = cell_hash((uint32_t)(j * 5 + i) + (uint32_t)d * 131u);
+            int32_t t = 96 + j * 22;         /* the dots warm toward the floor */
+            if (p >= 256)
+                show = a;
+            else
+                show = (a && (b || (int32_t)h < p)) || (b && !a && (int32_t)h >= p);
+            if (show)
+                dm_dot(x0 + i * P, y0 + j * P, P - 2,
+                       frozen ? mix565(70, 100, 130, 200, 230, 250, lit) : mix565(120, 60, 30, 255, 214 - t / 4, 150 - t / 3, lit));
+            else
+                dm_dot(x0 + i * P, y0 + j * P, P - 2, frozen ? RGB(20, 28, 40) : C_GHOST);
+        }
+    if (sn || so)                            /* the sharp, smaller, at the letter's shoulder */
+        for (j = 0; j < 7; j++)
+            for (i = 0; i < 5; i++) {
+                int a = sn && (gs[j] >> (4 - i) & 1), b = so && (gs[j] >> (4 - i) & 1), show;
+                uint32_t h = cell_hash((uint32_t)(40 + j * 5 + i));
+                show = p >= 256 ? a : (a && (b || (int32_t)h < p)) || (b && !a && (int32_t)h >= p);
+                if (show)
+                    dm_dot(x0 + 5 * P + 3 + i * Q, y0 + j * Q, Q - 1,
+                           frozen ? mix565(70, 100, 130, 200, 230, 250, lit) : mix565(120, 60, 30, 255, 220, 150, lit));
+            }
+}
+
+/* a flame on its candle: x its centre, h its height (the candle under it), lvl 0..255, leaving: guttering */
+static void draw_flame(int32_t x, int32_t h, int32_t lvl, int leaving, uint32_t now, uint32_t seed, int frozen)
+{
+    int32_t base = FLOOR - 7, top, r;
+    cv_rect(x - 4, base, 8, 7, leaving ? C_FAINT : C_WAX);   /* the candle */
+    cv_rect(x - 4, base, 8, 1, leaving ? C_TRACK : C_BONE);
+    cv_rect(x, base - 2, 1, 2, C_MORTAR);   /* the wick */
+    if (h < 3) {                             /* out: a thread of smoke */
+        cv_pset(x + (int32_t)((now / 180u + seed) & 1u), base - 5, C_FAINT);
+        cv_pset(x, base - 9, C_TRACK);
+        return;
+    }
+    top = base - 1 - h;
+    for (r = 0; r < h; r++) {
+        int32_t t = r * 256 / h, s = t < 176 ? t * 256 / 176 : 256 - (t - 176) * 2, half, off;
+        int32_t y = top + r, warm = lvl * (leaving ? 160 : 256) / 256;
+        half = 1 + 4 * s / 256;
+        off = tri8(now / 6u + seed * 53u + (uint32_t)r * 14u) * (256 - t) / 6400;   /* it sways most at the tip */
+        if (frozen) {
+            cv_rect(x - half + off, y, 2 * half + 1, 1, mix565(30, 50, 80, 90, 140, 210, warm));
+            if (half > 2)
+                cv_rect(x - half + 2 + off, y, 2 * half - 3, 1, mix565(60, 90, 120, 190, 225, 250, warm));
+        } else {
+            cv_rect(x - half + off, y, 2 * half + 1, 1, mix565(60, 22, 10, 222, 92, 46, warm));
+            if (half > 2)
+                cv_rect(x - half + 2 + off, y, 2 * half - 3, 1, mix565(90, 50, 20, 255, 214, 130, warm));
+            if (half > 3 && t > 150)
+                cv_rect(x - 1 + off, y, 3, 1, mix565(120, 90, 60, 255, 246, 220, warm));
+        }
+    }
+}
+
+typedef struct { uint32_t born; uint8_t x, big; } mote_t;
+#define NMOTE 32
+static mote_t mote[NMOTE];
+static uint32_t mote_n;
+
+static int32_t beat_flash(uint32_t now, uint32_t ms)   /* 256 at the pulse's beat, to 0 over ms (no pulse: 0) */
+{
+    uint32_t age = now - ui.beat_at;
+    if (set.pulse <= 0.0f || tb_drone_note() < 0 || !tb_playing() || tb_frozen() || !ui.beat_at || age >= ms)
+        return 0;
+    return 256 - (int32_t)(age * 256u / ms);
+}
+
+static void draw_header(uint32_t now)
+{
+    char v[12];
+    int32_t x, fl = beat_flash(now, 260u);
+    int frozen = tb_frozen(), paused = !tb_playing();
+    uint16_t bar = frozen ? C_ICE : paused ? RGB(128, 118, 104) : C_BONE;
+    const char *st = frozen ? "FROZEN" : paused ? "PAUSED" : tb_drone_note() >= 0 ? DRONE_NAME[set.drone] : "TOMBA";
+    strip_begin(0, HDR_H, C_SOOT);
+    cv_rect(0, 0, 240, HDR_H - 2, bar);
+    cv_rect(8, 7, 13, 3, C_OXBLOOD);         /* the mark: a keystone */
+    cv_rect(9, 10, 11, 4, C_OXBLOOD);
+    cv_rect(10, 14, 9, 8, C_OXBLOOD);
+    cv_text(28, 6, &FONT_B, st, C_SOOT);
+    cv_rect(220, 8, 12, 12, fl ? mix565(120, 60, 40, 200, 40, 20, fl) : C_SOOT);   /* the beat */
+    int_text((int32_t)(tb_tempo() + 0.5f), v);
+    x = 212 - text_w(&FONT_B, v);
+    cv_text(x, 6, &FONT_B, v, C_SOOT);
+    if (tb_clocked())
+        cv_text(x - 6 - text_w(&FONT_T, "CLK"), 10, &FONT_T, "CLK", C_SOOT);
+    else if (FM1B_BLE && !set.ble_off && (btdev_ready() || plat_ble_connected()))
+        cv_rect(x - 12, 12, 6, 6, RGB(60, 110, 60));   /* Bluetooth: a green dot while connected */
+    cv_blit(0, 0);
+}
+
+static void draw_scene(uint32_t now)
+{
+    uint32_t i, nm, n;
+    int32_t sy, y, d = tb_drone_note(), from = -1, p256, gl = (int32_t)(ui.glow * 256.0f);
+    int32_t flash = beat_flash(now, 360u), frozen = tb_frozen(), xs[24], order[24];
+    tb_mote_t m[16];
+    tb_flame_t f[24];
+    float pr = tb_morph(&from);
+    p256 = (int32_t)(pr * 256.0f);
+    nm = tb_motes(m, 16);
+    n = tb_flames(f, 24);
+    if (tb_level() < 0.001f)                 /* (grains reading silence: no sparks) */
+        nm = 0;
+    for (i = 0; i < nm; i++) {               /* new grains become sparks in the doorway */
+        mote_t *e = &mote[mote_n++ % NMOTE];
+        e->born = now | 1u;
+        e->x = (uint8_t)(AX - ARI + 6 + (int32_t)m[i].pos * (2 * ARI - 12) / 255);
+        e->big = (uint8_t)(m[i].rate_x4 >= 8u);
+    }
+    for (i = 0; i < n; i++)                  /* the parts, low to high, spread along the floor */
+        order[i] = (int32_t)i;
+    for (i = 1; i < n; i++) {
+        int32_t k = order[i], j = (int32_t)i - 1;
+        while (j >= 0 && f[order[j]].note > f[k].note) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = k;
+    }
+    for (i = 0; i < n; i++)
+        xs[i] = n == 1u ? AX : 22 + (int32_t)i * 196 / (int32_t)(n - 1u);
+    for (sy = SCENE_Y; sy < FOOT_Y; sy += 64) {
+        int32_t h = FOOT_Y - sy < 64 ? FOOT_Y - sy : 64, lit = gl + flash / 8;
+        strip_begin(sy, h, C_SOOT);
+        cv_rect(0, FLOOR, 240, FOOT_Y - FLOOR, C_EARTH);
+        for (y = sy > ARCH_TOP ? sy : ARCH_TOP; y < sy + h && y < FLOOR; y++) {   /* the arch, row by row */
+            int32_t r = y - ARCH_TOP, wo = arch_wo[r], wi = arch_wi[r];
+            cv_rect(AX - wo, y, 2 * wo + 1, 1, C_STONE);
+            if (wi >= 0) {                   /* the doorway, lit from the floor up by the drone */
+                int32_t t = (y - (AY - ARI)) * 256 / (FLOOR - (AY - ARI)), l = lit > 256 ? 256 : lit;
+                t = t * t / 256;
+                cv_rect(AX - wi, y, 2 * wi + 1, 1, frozen ? mix565(6, 8, 12, 50, 84, 120, t * l / 256)
+                                                          : mix565(8, 6, 4, 132, 64, 24, t * l / 256));
+                cv_rect(AX - wi - 2, y, 2, 1, C_STONE_HI);
+                cv_rect(AX + wi + 1, y, 2, 1, C_STONE_HI);
+            }
+        }
+        for (y = AY + 6; y < FLOOR; y += 13) {   /* the jambs' courses */
+            cv_rect(AX - ARO, y, ARO - ARI - 2, 2, C_MORTAR);
+            cv_rect(AX + ARI + 3, y, ARO - ARI - 2, 2, C_MORTAR);
+        }
+        for (y = ARCH_TOP - 4; y <= ARCH_TOP + 13; y++) {   /* the keystone: the pulse lights it */
+            int32_t hw = 7 + (ARCH_TOP + 13 - y) / 4;
+            cv_rect(AX - hw, y, 2 * hw + 1, 1, mix565(140, 128, 110, 250, 120, 60, flash));
+        }
+        cv_rect(0, FLOOR, 240, 2, C_STONE);  /* the floor */
+        if (d >= 0) {
+            draw_key(d, from, p256, 110 + gl * 146 / 256, frozen);
+        } else {                             /* the invitation, breathing */
+            uint32_t q = now % 3000u;
+            int32_t b = (int32_t)(q < 1500u ? q * 256u / 1500u : (3000u - q) * 256u / 1500u);
+            uint16_t col = mix565(70, 60, 50, 200, 180, 146, b);
+            cv_text(AX - text_w(&FONT_M, "PLAY") / 2, 70, &FONT_M, "PLAY", col);
+            cv_text(AX - text_w(&FONT_M, "A KEY") / 2, 98, &FONT_M, "A KEY", col);
+        }
+        for (i = 0; i < NMOTE; i++) {        /* sparks, rising and fading */
+            mote_t *e = &mote[i];
+            uint32_t age = now - e->born;
+            int32_t s = e->big ? 3 : 2;
+            if (!e->born || age >= 2400u)
+                continue;
+            cv_rect(e->x + tri8(age / 12u + i * 40u) / 32, FLOOR - 14 - (int32_t)(age * 60u / 2400u), s, s,
+                    frozen ? mix565(180, 210, 240, 20, 30, 40, (int32_t)(age * 256u / 2400u))
+                           : mix565(255, 200, 120, 40, 20, 10, (int32_t)(age * 256u / 2400u)));
+        }
+        for (i = 0; i < n; i++) {            /* a flame for each part, its note on the floor under it */
+            tb_flame_t *q = &f[order[i]];
+            int32_t hgt = q->level < 8u ? 0 : 6 + (int32_t)q->level * 24 / 255 + tri8(now / 9u + (uint32_t)order[i] * 77u) / 40;
+            char t[6], o[2];
+            int32_t oc = (int32_t)q->note / 12 - 1;   /* (MIDI 60 is C4) */
+            draw_flame(xs[i], hgt, (int32_t)q->level, q->leaving, now, (uint32_t)q->note, frozen);
+            t[0] = 0;
+            text_cat(t, NOTE_NAME[q->note % 12]);
+            if (oc >= 0 && oc <= 9) {
+                o[0] = (char)('0' + oc);
+                o[1] = 0;
+                text_cat(t, o);
+            }
+            cv_text(xs[i] - text_w(&FONT_B, t) / 2, FLOOR + 6, &FONT_B, t,
+                    q->leaving ? C_TRACK : q->level < 160u ? C_FAINT : C_BONE);
+        }
+        cv_blit(0, (uint32_t)sy);
+    }
+}
+
+static void draw_devices(void)               /* GLO's page: the Bluetooth MIDI devices around, ALGO's pick lit */
+{
+    char t[32], name[21], v[12];
+    int n = btdev_count(), pick = btdev_pick(), top, i;
+    btdev_title(t);
+    cv_text(8, KNOB_Y + 4, &FONT_XS, t, C_SAGE);
+    top = pick < 2 ? 0 : pick - 1;           /* three rows, the pick kept in view */
+    if (top > n - 3)
+        top = n - 3 < 0 ? 0 : n - 3;
+    for (i = top; i < n && i < top + 3; i++)
+        if (btdev_found(i, name, 0)) {
+            cv_text(8, KNOB_Y + 20 + (i - top) * 14, &FONT_XS, i == pick ? ">" : "", C_WHITE);
+            cv_text(18, KNOB_Y + 20 + (i - top) * 14, &FONT_XS, name, i == pick ? C_WHITE : C_FAINT);
+        }
+    cv_text(8, KNOB_Y + 50, &FONT_T, n ? "ALGO PICKS   GLO CONNECTS" : "GLO AGAIN CLOSES", C_FAINT);
+    t[0] = 0;                                /* the CPU, quietly */
+    text_cat(t, "CPU ");
+    int_text((int32_t)plat_cpu_pct(), v);
+    text_cat(t, v);
+    text_cat(t, "%");
+    cv_text(232 - text_w(&FONT_T, t), KNOB_Y + 50, &FONT_T, t, C_TRACK);
+}
+
+static void draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t k, uint16_t hue)   /* where k sits */
+{
+    int32_t v = (int32_t)(knob_norm(k) * (float)w + 0.5f), a, b;
+    cv_rect(x, y, w, h, C_TRACK);
+    if (k == K_FILTER) {                     /* from the middle (open) toward the lowpass or the highpass */
+        a = v < w / 2 ? v : w / 2;
+        b = v < w / 2 ? w / 2 : v;
+        cv_rect(x + a, y, b - a, h, hue);
+        cv_rect(x + w / 2 - 1, y - 2, 2, h + 4, C_BONE);
+    } else {
+        cv_rect(x, y, v, h, hue);
+    }
+}
+
+static void draw_foot(void)                  /* the page's four: name, value, a bar */
+{
+    uint32_t i;
+    strip_begin(FOOT_Y, 240 - FOOT_Y, C_PANEL);
+    cv_rect(0, FOOT_Y, 240, 2, C_MORTAR);
+    if (ui.dev_page) {
+        draw_devices();
+    } else {
+        for (i = 0; i < 4u; i++) {
+            int32_t k = (int32_t)i + 4 * ui.page, cx = 30 + 60 * (int32_t)i;
+            const char *name = KNOB_NAME[k];
+            const felucca_font_t *fn = text_w(&FONT_XS, name) <= 58 ? &FONT_XS : &FONT_T;
+            char t[12];
+            uint16_t hue = PAGE_HUE[ui.page];
+            cv_text(cx - text_w(fn, name) / 2, FOOT_Y + 7, fn, name, hue);
+            knob_value(k, t);
+            cv_text(cx - text_w(&FONT_B, t) / 2, FOOT_Y + 25, &FONT_B, t, C_BONE);
+            draw_bar(cx - 24, FOOT_Y + 50, 48, 6, k, hue);
+        }
+    }
+    cv_blit(0, FOOT_Y);
+}
+
+/* the zoom: what was touched, the whole screen. A setting: its name on a bar, its value in big dots, a fat bar,
+ * where it lives. A message: its name on the bar, what it says below, in dots if short */
+static void draw_zoom(void)
+{
+    int32_t k = ui.zoom_k, sy, cells, pitch, wv;
+    uint16_t hue = k >= 0 && k < 16 ? PAGE_HUE[k / 4] : k >= 16 ? C_BONE : C_AMBER;
+    const char *title = k >= 0 ? KNOB_NAME[k] : ui.msg[0];
+    char v[24];
+    const felucca_font_t *tf;
+    if (k >= 0)
+        knob_value(k, v);
+    else {
+        v[0] = 0;
+        text_cat(v, ui.msg[1]);
+    }
+    if (k < 0 && !v[0]) {                    /* a message with nothing more to say: the whole screen is it */
+        char a[24], b[24];
+        int32_t i, ca, cb, cm, y0;
+        a[0] = b[0] = 0;
+        if (dm_cells(title) * 7 <= 224) {    /* one line, if it stays big */
+            text_cat(a, title);
+        } else {                             /* else two, at the first space */
+            for (i = 0; title[i] && title[i] != ' ' && i < 23; i++)
+                a[i] = title[i];
+            a[i] = 0;
+            if (title[i] == ' ')
+                text_cat(b, title + i + 1);
+        }
+        ca = dm_cells(a);
+        cb = dm_cells(b);
+        cm = ca > cb ? ca : cb;
+        pitch = cm ? 224 / cm : 13;
+        if (pitch > (b[0] ? 12 : 13))
+            pitch = b[0] ? 12 : 13;
+        y0 = 120 - (b[0] ? 16 * pitch : 7 * pitch) / 2;
+        for (sy = 0; sy < 240; sy += 64) {
+            int32_t h = 240 - sy < 64 ? 240 - sy : 64;
+            strip_begin(sy, h, hue);
+            dm_text(120 - ca * pitch / 2, y0, a, pitch, C_SOOT, 0, 0);
+            if (b[0])
+                dm_text(120 - cb * pitch / 2, y0 + 9 * pitch, b, pitch, C_SOOT, 0, 0);
+            cv_blit(0, (uint32_t)sy);
+        }
+        return;
+    }
+    tf = text_w(&FONT_L, title) <= 224 ? &FONT_L : &FONT_M;
+    cells = dm_cells(v);
+    pitch = cells ? 224 / cells : 0;
+    if (pitch > 13)
+        pitch = 13;
+    wv = cells * pitch;
+    for (sy = 0; sy < 240; sy += 64) {
+        int32_t h = 240 - sy < 64 ? 240 - sy : 64;
+        strip_begin(sy, h, C_SOOT);
+        cv_rect(0, 0, 240, 50, hue);
+        cv_text(120 - text_w(tf, title) / 2, tf == &FONT_L ? 9 : 13, tf, title, C_SOOT);
+        if (v[0] && pitch >= 4) {            /* the value, in big dots */
+            int32_t y0 = (k >= 0 ? 116 : 130) - 7 * pitch / 2;
+            dm_text(120 - wv / 2, y0, v, pitch, k >= 0 ? RGB(255, 238, 206) : C_BONE, C_GHOST, pitch >= 11);   /* ghosts only when roomy */
+        } else if (v[0]) {                   /* too long for dots: words, two lines at most */
+            char a[24], b[24];
+            int32_t i, cut = -1, n = 0;
+            for (i = 0; v[i]; i++)
+                if (v[i] == ' ' && i <= 11)
+                    cut = i;
+            for (i = 0; v[i] && (cut < 0 || i < cut); i++)
+                a[n++] = v[i];
+            a[n] = 0;
+            b[0] = 0;
+            if (cut >= 0) {
+                n = 0;
+                for (i = cut + 1; v[i]; i++)
+                    b[n++] = v[i];
+                b[n] = 0;
+            }
+            cv_text(120 - text_w(&FONT_M, a) / 2, b[0] ? 90 : 108, &FONT_M, a, C_BONE);
+            if (b[0])
+                cv_text(120 - text_w(&FONT_M, b) / 2, 124, &FONT_M, b, C_BONE);
+        }
+        if (k >= 0) {
+            draw_bar(16, 190, 208, 18, k, hue);
+            cv_text(120 - text_w(&FONT_B, KNOB_WHERE[k]) / 2, 216, &FONT_B, KNOB_WHERE[k], C_FAINT);
+        }
+        cv_blit(0, (uint32_t)sy);
+    }
+}
+
+void app_ui_init(void)
+{
+    touch_on(1);
+    arch_init();
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui.last_drone = -1;
+    ui.zoom_k = -1;
+    ui.speaker = 0xFFu;
+    ui.params_dirty = 1;
+}
+
+void app_frame(void)
+{
+    static uint8_t last_page, last_clk;
+    uint32_t now = plat_ms(), b;
+    int32_t d;
+    int zoom;
+    input();
+    speak();
+    ble_frame();
+    d = tb_drone_note();
+    if (d != ui.last_drone) {                /* the drone came, moved or went: said (the screen shows it) */
+        if (d >= 0)
+            announce(ui.last_drone >= 0 ? "TO" : "DRONE", NOTE_NAME[d % 12]);
+        else if (ui.last_drone >= 0)
+            announce("LET GO", "");
+        ui.last_drone = (int16_t)d;
+    }
+    b = tb_beats();
+    if (b != ui.beat_seen) {
+        ui.beat_seen = b;
+        ui.beat_at = now | 1u;
+    }
+    if (ui.page != last_page || tb_clocked() != last_clk) {
+        last_page = ui.page;
+        last_clk = (uint8_t)tb_clocked();
+        ui.params_dirty = 1;
+    }
+    zoom = ui.zoom_until && (int32_t)(ui.zoom_until - now) > 0;
+    if (!zoom)
+        ui.zoom_until = 0;
+    if ((ui.frame_n++ % 3u) == 0u) {         /* 20 frames a second */
+        ui.glow += ((tb_playing() ? tb_drone_glow() : 0.0f) - ui.glow) * 0.15f;   /* paused: the light goes */
+        if (zoom) {
+            draw_zoom();
+        } else {
+            draw_header(now);
+            draw_scene(now);
+            if (ui.was_zoom)
+                ui.params_dirty = 1;         /* back from the zoom: the foot too */
+        }
+        ui.was_zoom = (uint8_t)zoom;
+    }
+    if (!zoom && !ui.was_zoom && (ui.params_dirty || now - ui.params_at > 500u)) {   /* the foot */
+        ui.params_dirty = 0;
+        ui.params_at = now;
+        draw_foot();
+    }
+}
+
+#ifdef PLAT_HOST
+int app_expect(const char *what, int *got)
+{
+    if (!strcmp(what, "playing"))
+        *got = tb_playing();
+    else if (!strcmp(what, "frozen"))
+        *got = tb_frozen();
+    else if (!strcmp(what, "drone"))
+        *got = set.drone;
+    else if (!strcmp(what, "drone_note"))
+        *got = tb_drone_note();
+    else if (!strcmp(what, "morphing"))
+        *got = tb_morph(0) < 1.0f;
+    else if (!strcmp(what, "reverb_pct"))
+        *got = (int)(set.reverb * 100.0f + 0.5f);
+    else if (!strcmp(what, "evolve_pct"))
+        *got = (int)(set.evolve * 100.0f + 0.5f);
+    else if (!strcmp(what, "speed_x10"))
+        *got = (int)(set.speed * 10.0f + 0.5f);
+    else if (!strcmp(what, "decay"))
+        *got = (int)(set.decay + 0.5f);
+    else if (!strcmp(what, "delay_pct"))
+        *got = (int)(set.delay * 100.0f + 0.5f);
+    else if (!strcmp(what, "div"))
+        *got = set.div;
+    else if (!strcmp(what, "delay_ms"))
+        *got = (int)(tb_delay_ms() + 0.5f);
+    else if (!strcmp(what, "pulse_pct"))
+        *got = (int)(set.pulse * 100.0f + 0.5f);
+    else if (!strcmp(what, "swell_ds"))
+        *got = (int)(set.swell * 10.0f + 0.5f);
+    else if (!strcmp(what, "fade_ds"))
+        *got = (int)(set.fade * 10.0f + 0.5f);
+    else if (!strcmp(what, "drone_pct"))
+        *got = (int)(set.drone_lvl * 100.0f + 0.5f);
+    else if (!strcmp(what, "color_pct"))
+        *got = (int)(set.color * 100.0f + 0.5f);
+    else if (!strcmp(what, "cloud_pct"))
+        *got = (int)(set.strength * 100.0f + 0.5f);
+    else if (!strcmp(what, "memory_pct"))
+        *got = (int)(set.keep * 100.0f + 0.5f);
+    else if (!strcmp(what, "morph"))
+        *got = (int)(set.morph + 0.5f);
+    else if (!strcmp(what, "filter_pct"))
+        *got = (int)(set.filter * 100.0f + (set.filter < 0.0f ? -0.5f : 0.5f));
+    else if (!strcmp(what, "tempo"))
+        *got = (int)(tb_tempo() + 0.5f);
+    else if (!strcmp(what, "clocked"))
+        *got = tb_clocked();
+    else if (!strcmp(what, "beats"))
+        *got = (int)tb_beats();
+    else if (!strcmp(what, "speaker"))
+        *got = ui.speaker;
+    else if (!strcmp(what, "octave"))
+        *got = set.octave;
+    else if (!strcmp(what, "seed"))
+        *got = (int)set.seed;
+    else if (!strcmp(what, "voices"))
+        *got = tb_voices();
+    else if (!strcmp(what, "lit"))
+        *got = (int)tb_lit(53 + 12 * set.octave, NKEYS);
+    else if (!strcmp(what, "zoom"))          /* the screen is the zoom: the setting's number, -1 a message, -2 none */
+        *got = ui.zoom_until ? ui.zoom_k : -2;
+    else if (!strcmp(what, "dirty"))
+        *got = set_dirty;
+    else if (!strcmp(what, "dev_page"))
+        *got = ui.dev_page;
+    else if (!strcmp(what, "ble_off"))
+        *got = set.ble_off;
+    else if (!strcmp(what, "dev_known"))     /* a device remembered, to find again */
+        *got = set.dev[0] != 0;
+    else
+        return 0;
+    return 1;
+}
+#endif
