@@ -5,9 +5,11 @@ first one starts the drone (A3 gives A1 A2 E3 A3 E4: the key an octave down with
 that, the key and its fifth on top). Another key moves it there over MORPH (20 s): the notes both chords share stay,
 the rest cross over one at a time. The drone's own key lets it go. It never sits still: EVOLVE drifts each part's
 level, brightness, place and pitch, and now and then trades a part for another tone of the chord; SPEED makes all of
-that slower or faster. A low, muted pulse plays on every beat under it. The drone is recorded into a 7-second memory
-loop that a seeded grain cloud reads back. Everything goes through a bright 14-second room at 25 % wet (nothing under
-300 Hz reaches it) and a ping-pong delay. A port of Tomba, pourover's re-dreamer for the browser.
+that slower or faster. A low, muted pulse plays on every beat under it, a glitchy hi-hat of digital ticks over it, and
+rain if you want it: a storm that comes and goes, its thunder setting the ticks off. The drone is recorded into a
+7-second memory loop that a seeded grain cloud reads back. Everything goes through a bright 14-second room at 25 % wet
+(nothing under 300 Hz reaches it), a ping-pong delay and a tape. A port of Tomba, pourover's re-dreamer for the
+browser.
 
 - [Try it in the browser](https://pour-over.github.io/tomba-fm1/emu/), with sound: the same code as the FM-1.
 - [Install it](https://pour-over.github.io/tomba-fm1/install/) from Chrome or Edge, with the FM-1 on USB.
@@ -40,7 +42,8 @@ drone ─┬──────────────────────�
 linear ⊕ cloud (CLOUD) ─┬─► dry ──────────────────────────────────────────────────────┐
                         └─► HPF 300 Hz (24 dB/oct) ─► VAULT (8-line FDN, RT60 14 s) ×REVERB ┤
   compressor (+7 dB makeup) ─► ping-pong DELAY (L at T, R at 2T; LP 4.5 kHz, HP 150 Hz in the loop)
-  ⊕ TICKS (dry; their rolls and fills also into the DELAY) ⊕ PULSE (sine kick, LP 110 Hz) ─► FILTER (LP .. OPEN .. HP) ─► speaker HPF 200 Hz (nothing in the jack only)
+  ⊕ TICKS (dry; their rolls and fills also into the DELAY) ⊕ RAIN (dry; a little into the VAULT) ⊕ PULSE (sine kick, LP 110 Hz)
+  ─► FILTER (LP .. OPEN .. HP) ─► TAPE (wow, flutter, saturation, LP) ─► speaker HPF 200 Hz (nothing in the jack only)
   ─► limiter (1.5 ms lookahead; −5 dBFS headphones, −6 dBFS speaker) ─► out
 ```
 
@@ -51,10 +54,28 @@ While a computer records the FM-1 over USB the highpass is off: `usb_audio_chann
 answer only then (channels 3 and 4 stay silent). The browser emulator never has it.
 
 TICKS is a glitchy hi-hat of digital ticks: six hat patterns, each with its own swing, ghost notes and levels varied
-every bar, four-bar phrases whose last beat is a fill (rolls that speed up, triplets, stutters, a buzz, rising in
-pitch and level), half-bar fills now and then on the eighth, rolls into the downbeat and on single hits. EVOLVE
-moves it to another groove at a phrase's start. Each hit is 0.4–4 ms of noise held 1–3 samples or a square burst at
-FS/4, /6 or /8, through a one-pole highpass. The groove is dry; the rolls and fills also go into the delay line.
+every bar, eight-bar phrases whose last beat is a fill (rolls that speed up, triplets, stutters, a buzz, rising in
+pitch and level), half-bar fills now and then on the sixteenth, rolls into the downbeat and on single hits. BUSY sets
+how many of the ghosts and rolls play. EVOLVE moves it to another groove every four bars, now and then. Each hit is
+0.4–4 ms of noise held 1–3 samples or a square burst at FS/4, /6 or /8, through a one-pole highpass. GLITCH turns more
+of them into stutters (2–5 copies of the same noise, 1.4–7 ms apart), zaps (a square sweeping from near Nyquist down,
+or up, through the aliasing) and crushed bursts (three levels, held 4–12 samples, chopped on and off). The groove is
+dry; the rolls and fills also go into the delay line. A surge now and then: the groove drops out, comes back from
+nothing over 2–4 bars, louder and busier, into a fill; a big groove for 4–8 bars; then 8–16 bars dying away. Thunder
+starts one more often than not; EVOLVE, rarely, on its own.
+
+RAIN is a storm. Its parts: a sizzle of 1,200–9,700 tiny drops a second per side (each a click, through a highpass at
+700 Hz and a lowpass that opens as it pours), a roar under a downpour (noise, 150–900 Hz), drops tapping on things
+(two-pole resonators at 0.7–4.5 kHz, 1–13 ms), drops into water (a sine bubble at 0.9–3.6 kHz rising 1.3–2.1× as it
+dies), and thunder: up to 2.5 strikes a minute once it pours, 18 s apart at least, near ones with a crack into the
+room, then 3–8 peals of low noise (a lowpass at 70–300 Hz and a growl at 180–500 Hz) rolling over several seconds.
+The storm moves in fronts every 20–70 s: a lull, steady rain or a squall, as far from RAIN as EVOLVE lets it, as fast
+as SPEED; gusts move its level, brightness and balance. With RAIN up, some of the ticks become water drops. The rain
+has its own random numbers, so the drone's weather is the same with or without it.
+
+TAPE: a modulated delay (6.8 ms at 0; wow at 0.4–0.7 Hz, a drift, flutter at 6.3 and 10.7 Hz, up to about ±25 cents
+at full), a cubic saturator, a one-pole lowpass from 9.8 kHz down to 3.2 kHz, and past 45 % a dropout now and then (a
+dip of 3–10 dB for 40–220 ms, duller).
 
 ## Panel
 
@@ -64,10 +85,11 @@ FS/4, /6 or /8, through a one-pole highpass. The groove is dry; the rolls and fi
 | K1 | FILTER: LP 3.0K at power-on. Left closes the lowpass toward 60 Hz; right opens it, stops at OPEN, then becomes a highpass rising to 1.2 kHz. |
 | K2 | REVERB wet 25 % (0 = OFF) |
 | K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
-| K4 | SPEED 1.0X (0.25–4): how fast EVOLVE moves |
-| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · PULSE 35 % (0 = OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
-| ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30; letting go takes 1.5 × it) · TICKS 35 % (0 off) · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
+| K4 | TAPE 0 % (OFF): wow, flutter, saturation, a darker top; dropouts past 45 % |
+| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · GLITCH 40 % (0 = OFF): how many ticks stutter, zap or crush |
+| ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30; letting go takes 1.5 × it) · SPEED 1.0X (0.25–4): how fast EVOLVE and the storm move · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
 | LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
+| ARP held + K1..K4 | TICKS 25 % (0 = OFF): their level · BUSY 35 %: ghosts, rolls, fills · RAIN 0 % (OFF): the storm's size · PULSE 35 % (0 = OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
 | SELECT | MORPH 20 s (2–120): how long a new key takes |
 | ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO page it picks a Bluetooth device. |
 | PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. |
@@ -78,10 +100,11 @@ FS/4, /6 or /8, through a one-pole highpass. The groove is dry; the rolls and fi
 | SEQ | New seed for the grain gesture |
 | SAVE | Keep everything across a power cycle (lit while there are unsaved changes). The drone is not kept: power-on is always silent. |
 | GLO | Bluetooth MIDI devices: press to list the ones around (ALGO picks), press again to connect. Connected, GLO lets it go and forgets it. Held a second: Bluetooth off / on. A device you connected is remembered once you SAVE, and found again at power-on or when it drops out. The GLO page also shows CPU % (bottom right). |
-| ARP | Nothing |
+| ARP | Held: the page above |
 | MASTER | Volume |
 
-Settings saved by the first drone machine (TMB4, the morning of 2026-12-05) keep the Bluetooth device, seed, octave,
+Settings saved by 1.0 and the TICKS builds (TMB5, TMB6) keep everything they had but TICKS; TAPE, GLITCH, BUSY, RAIN
+and TICKS start at their defaults. Settings saved by the first drone machine (TMB4, the morning of 2026-12-05) keep the Bluetooth device, seed, octave,
 drone kind, tempo, echo TIME, FILTER, DELAY, PULSE, COLOR and DRONE level; the rest start from the new defaults.
 Older ones (TMB3) keep the Bluetooth device, seed, octave and tempo.
 
@@ -131,7 +154,7 @@ cc -O2 -ffp-contract=off -std=c99 -Wall -Wno-unused-function -DTB_STANDALONE -Ia
 ```
 
 A single scenario: add its name (morph, evolve, startover, drone, oneshot, drop, pulse, delay, vault, speaker, levels,
-filter, clock, pump, stress, long, tour, tone, ticks, tickgrid; cpu_idle, cpu_boot and cpu_stress under `/usr/bin/time -l`).
+filter, clock, pump, stress, long, tour, tone, ticks, tickgrid, storm; cpu_idle, cpu_boot and cpu_stress under `/usr/bin/time -l`).
 
 ## Building
 

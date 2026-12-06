@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 static double dbg_dry, dbg_wet, dbg_wet_hi;   /* the vault's in and out, summed squares; the out above ~1 kHz */
 static float dbg_hx, dbg_hy;
 static void probe(float dl, float dr, float wl, float wr)
@@ -313,7 +314,7 @@ int main(int argc, char **argv)
             tb_set_keys(TB_KEYS_CENTER);
             tb_set_morph(20.0f, 4.0f, 6.0f);
             tb_set_evolve(0.5f);
-            tb_set_ticks(LV[c]);
+            tb_set_ticks(LV[c], LV[c], 0.0f);   /* (no GLITCH: its stutters are off the grid on purpose) */
             tb_note_on(57, 0.8f);
             lastb = tb_beats();
             while (f < 22050u * 10u) {           /* (the swell in) */
@@ -360,7 +361,7 @@ int main(int argc, char **argv)
             tb_set_evolve_speed(1.0f);
             tb_set_delay(0.5f, 0.45f, TB_DIV_DOTTED8);
             tb_set_pulse(0.35f);
-            tb_set_ticks(LV[c]);
+            tb_set_ticks(LV[c], 0.35f, 0.4f);
             tb_set_filter(FILTER0);
             snprintf(t, sizeof t, "ticks_%d.wav", (int)(LV[c] * 100));
             wav_open(&w, dir, t);
@@ -372,6 +373,115 @@ int main(int argc, char **argv)
             snprintf(t, sizeof t, "TICKS %d %%", (int)(LV[c] * 100));
             report(t, &st);
             octaves(t);
+            wav_close(&w);
+        }
+        return 0;
+    }
+    if (!strcmp(only, "storm")) {                /* the RAIN and its thunder alone, measured; the cost; a storm to hear */
+        static const float S[3] = {0.2f, 0.5f, 1.0f};
+        int c;
+        uint32_t f;
+        clock_t t0;
+        double base_us, full_us;
+        defaults(0);
+        printf("storm: the rain alone (no thunder), 20 s at each size\n");
+        for (c = 0; c < 3; c++) {
+            double ss = 0;
+            float pk = 0;
+            rain_reset();
+            playing = 1;
+            frozen = 0;
+            kick_gate = rn_gate = 1.0f;
+            evolve = 0.0f;
+            rn_amt = rn_st = rn_s = S[c];
+            rn_gap = 1000000000u;
+            for (f = 0; f < 22050u * 20u; f++) {
+                float l = 0, r = 0;
+                if (f % BLK == 0)
+                    rain_block();
+                rain_tick(&l, &r);
+                ss += (double)l * l + (double)r * r;
+                if (fabsf(l) > pk) pk = fabsf(l);
+                if (fabsf(r) > pk) pk = fabsf(r);
+            }
+            printf("  RAIN storm %3d %%: rms %6.1f dBFS  peak %6.1f dBFS\n", (int)(S[c] * 100), db(sqrt(ss / (2.0 * f))), db(pk));
+        }
+        for (c = 0; c < 6; c++) {                /* thunder, near to far */
+            double ss = 0;
+            float pk = 0, pkc = 0;
+            uint32_t n = 0;
+            rain_reset();
+            kick_gate = rn_gate = 1.0f;
+            rn_amt = rn_st = rn_s = 0.0f;
+            rx = 12345u + 777u * (uint32_t)c;
+            rn_s = c < 3 ? 1.0f : 0.5f;          /* (near-ish when it pours) */
+            thunder_start();
+            rn_s = 0.0f;
+            while (th_on && n < 22050u * 60u) {
+                float l = 0, r = 0;
+                if (n % BLK == 0)
+                    thunder_block();
+                rain_tick(&l, &r);
+                ss += (double)l * l + (double)r * r;
+                if (fabsf(l) > pk) pk = fabsf(l);
+                if (fabsf(r) > pk) pk = fabsf(r);
+                if (fabsf(rn_sl) > pkc) pkc = fabsf(rn_sl);
+                n++;
+            }
+            printf("  thunder %d: %4.1f s, rms %6.1f dBFS, peak %6.1f dBFS, crack into the room %6.1f dBFS\n", c,
+                   n / 22050.0, db(sqrt(ss / (2.0 * (n ? n : 1)))), db(pk), db(pkc));
+        }
+        for (c = 0; c < 2; c++) {                /* the cost: the engine with and without a full storm and TAPE */
+            tb_macros_t a = {0.89f, 0.71f, 1.62f, 0.25f, 14.0f};
+            defaults(0);
+            tb_set(&a);
+            tb_set_keys(TB_KEYS_CENTER);
+            tb_set_morph(20.0f, 4.0f, 6.0f);
+            tb_set_evolve(0.5f);
+            tb_set_ticks(0.25f, 0.35f, 0.4f);
+            tb_set_rain(c ? 1.0f : 0.0f);
+            tb_set_tape(c ? 1.0f : 0.0f);
+            tb_note_on(57, 0.8f);
+            for (f = 0; f < 22050u * 10u; f++) { float l, r; engine_tick(&l, &r); }
+            if (c) { rn_s = rn_st = 1.0f; rn_gate = 1.0f; }
+            t0 = clock();
+            for (f = 0; f < 22050u * 30u; f++) {
+                float l, r;
+                engine_tick(&l, &r);
+                if (c && !th_on && (f % 22050u) == 0u) thunder_start();
+            }
+            if (!c) base_us = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e6 / f;
+            else full_us = (double)(clock() - t0) / CLOCKS_PER_SEC * 1e6 / f;
+        }
+        printf("  cost: %.3f us a sample without, %.3f with RAIN 100 %% (thunder going), TAPE 100 %%: x%.2f\n", base_us,
+               full_us, full_us / base_us);
+        {                                        /* a storm to hear: four minutes, the app's defaults but these */
+            tb_macros_t a = {0.89f, 0.71f, 1.62f, 0.25f, 14.0f};
+            uint32_t th0, sg0, k;
+            defaults(0);
+            tb_set(&a);
+            tb_set_keys(TB_KEYS_CENTER);
+            tb_set_morph(20.0f, 4.0f, 6.0f);
+            tb_set_evolve(0.8f);
+            tb_set_evolve_speed(1.0f);
+            tb_set_delay(0.5f, 0.45f, TB_DIV_DOTTED8);
+            tb_set_pulse(0.35f);
+            tb_set_ticks(0.3f, 0.35f, 0.4f);
+            tb_set_rain(0.75f);
+            tb_set_tape(0.25f);
+            tb_set_filter(FILTER0);
+            wav_open(&w, dir, "storm.wav");
+            tb_note_on(57, 0.8f);
+            th0 = rn_thunders;
+            sg0 = tk_surges;
+            printf("storm: A3, RAIN 75 %%, EVOLVE 80 %%, TICKS 30 %%, TAPE 25 %%; each 20 s\n");
+            for (k = 0; k < 12; k++) {
+                char t[80];
+                run(&w, 20, &st);
+                snprintf(t, sizeof t, "%3u s: storm %3.0f %%, thunder %u, surges %u", (k + 1) * 20, rn_s * 100.0f,
+                         rn_thunders - th0, tk_surges - sg0);
+                report(t, &st);
+            }
             wav_close(&w);
         }
         return 0;

@@ -1259,18 +1259,23 @@ static inline float kick_tick(void)
 }
 
 /* the TICKS: a glitchy hi-hat made of digital ticks, the kind the echo once threw back by accident. A groove from
- * a few hat patterns, each with its own swing; every bar its ghost notes and levels come out a little different, and
- * at a phrase's start EVOLVE may move it to another groove. Phrases are four bars: the fourth ends in a fill (a beat
- * of rolls that speed up, triplets, stutters or a buzz, rising), every eighth sometimes in half a bar of it, and any
- * bar may roll into the downbeat. Hits roll now and then, too. The groove stays dry; the rolls and fills are thrown
- * into the echo. Each hit is a millisecond or a few of noise held a sample or three (grit), or a short burst of a
- * square high up. TICKS sets how loud and how busy (the ghost notes, the rolls). While a drone sounds and plays */
+ * a few hat patterns, each with its own swing, every hit left out now and then (ghosts most often), so every bar
+ * comes out a little different; every four bars EVOLVE may move it to another groove. Phrases are eight bars: the
+ * eighth ends in a fill (a beat of rolls that speed up, triplets, stutters or a buzz, rising), every sixteenth
+ * sometimes in half a bar of it, and any bar may roll into the downbeat. The groove stays dry; the rolls and fills
+ * are thrown into the echo. A hit is a millisecond or a few of noise held a sample or more (grit), or a short burst
+ * of a square high up; GLITCH turns more of them into stutters (the same few milliseconds again and again, a buffer
+ * caught), zaps (a square sweeping through the aliasing) and crushed bits (three levels, chopped on and off); RAIN
+ * turns some into water drops. TICKS sets how loud, BUSY how busy (the ghost notes, the rolls).
+ * A SURGE now and then (thunder makes one likely; EVOLVE, rarely, starts one on its own): the groove drops out and
+ * comes back from nothing over two to four bars, louder and busier, rolling into a fill; a big groove for four to
+ * eight bars; then it dies away over eight to sixteen. While a drone sounds and plays */
 #define TK_STEPS 16
 #define TK_NPAT 6
 #define TK_NFILL 6
-#define TK_GAIN 0.42f                        /* TICKS 100 %, an accent: peaks near -8 dBFS */
+#define TK_GAIN 0.34f                        /* TICKS 100 %, an accent: peaks near -10 dBFS */
 #define TK_THROW 1.2f                        /* a roll's or a fill's level into the echo */
-#define TK_Q 8
+#define TK_Q 16
 static const uint8_t TK_PAT[TK_NPAT][TK_STEPS] = {   /* 0 rest, 1 ghost, 2 hit, 3 accent */
     {0, 1, 3, 1, 0, 1, 3, 1, 0, 1, 3, 1, 0, 1, 3, 2},   /* off-beats */
     {1, 1, 3, 1, 2, 1, 3, 1, 1, 1, 3, 1, 2, 1, 3, 1},   /* eighths, ghosts between */
@@ -1281,60 +1286,165 @@ static const uint8_t TK_PAT[TK_NPAT][TK_STEPS] = {   /* 0 rest, 1 ghost, 2 hit, 
 static const float TK_SWING[TK_NPAT] = {0.10f, 0.16f, 0.22f, 0.06f, 0.18f, 0.12f};   /* the odd 16ths late, of a 16th */
 static const uint8_t TK_FILL[TK_NFILL][4] = {        /* hits in each 16th of a fill's beat (0: a rest) */
     {2, 2, 4, 4}, {3, 3, 3, 3}, {1, 2, 0, 4}, {4, 0, 4, 0}, {0, 3, 0, 6}, {2, 3, 4, 6}};
-static float tk_lvl = 0.35f;
+static float tk_lvl = 0.25f, tk_busy = 0.35f, tk_glitch = 0.4f, tk_rain;   /* TICKS, BUSY, GLITCH; RAIN */
 static uint8_t tk_pat, tk_fill, tk_from = TK_STEPS;   /* the groove; this bar's fill and the step it starts on */
 static int8_t tk_last = -1;                  /* the step the beat was last on */
 static uint32_t tk_bar;
-static struct { int32_t at; float amp, send, inc; } tk_q[TK_Q];   /* hits to come: samples away; inc 0: noise */
+enum { TK_AUTO, TK_PLAIN, TK_ZAP, TK_CRUSH, TK_DROP };   /* a hit: still to choose, a tick, zapped, crushed, a drop */
+typedef struct { int32_t at; float amp, send, inc; uint32_t seed; uint8_t kind; } tk_hit_t;
+static tk_hit_t tk_q[TK_Q];                  /* hits to come: samples away; inc 0: noise; seed 0: noise of its own */
 static uint32_t tk_qn;
-static int32_t tk_left, tk_hold_n, tk_hold_k;      /* the hit sounding: samples left; the noise's hold */
-static float tk_amp, tk_dec, tk_val, tk_pan, tk_ph, tk_inc, tk_hx, tk_hy, tk_send;
-static uint32_t tk_hits, tk_throws;          /* (counted, for tools/render.c) */
-static void tk_put(int32_t at, float amp, float send, float inc)
+static int32_t tk_left, tk_hold_n, tk_hold_k, tk_chop, tk_chop_k;   /* the hit sounding: samples left; holds, chops */
+static float tk_amp, tk_dec, tk_val, tk_pan, tk_ph, tk_inc, tk_incm, tk_hx, tk_hy, tk_send;
+static uint32_t tk_ns;                       /* the hit's noise: a stutter's copies are the same noise again */
+static uint8_t tk_kind, tk_chop_on;
+static uint32_t tk_hits, tk_throws, tk_glitches, tk_surges;   /* (counted, for tools/render.c) */
+static uint8_t sg_phase, sg_armed;           /* the surge: 0 none, 1 from nothing, 2 the big groove, 3 dying away */
+static uint32_t sg_bar, sg_len;              /* bars into this part of it, and its length */
+static float sg_e, sg_m = 1.0f;              /* its energy (0..1); the groove's level (0 where it comes from nothing) */
+static void tk_put(int32_t at, float amp, float send, float inc, uint8_t kind, uint32_t seed)
 {
     if (tk_qn < TK_Q) {
-        tk_q[tk_qn].at = at;
-        tk_q[tk_qn].amp = amp;
-        tk_q[tk_qn].send = send;
-        tk_q[tk_qn].inc = inc;
-        tk_qn++;
+        tk_hit_t *h = &tk_q[tk_qn++];
+        h->at = at;
+        h->amp = amp;
+        h->send = send;
+        h->inc = inc;
+        h->kind = kind;
+        h->seed = seed;
     }
 }
-static void tk_hit(float a, float send, float inc)
+static float tk_noise(void)                  /* -1..1, the hit's own */
 {
-    tk_amp = a;
-    tk_send = send;
-    tk_inc = inc;
-    if (inc > 0.0f) {                        /* a square: 0.5 - 2.5 ms */
-        tk_ph = 0.0f;
-        tk_left = 11 + (int32_t)(wrnd() * 44.0f);
-    } else {                                 /* noise held 1..3 samples: 0.4 - 4 ms */
-        tk_hold_n = 1 + (int32_t)(wrnd() * 2.99f);
-        tk_hold_k = 0;
-        tk_left = 9 + (int32_t)(wrnd() * 80.0f);
+    tk_ns ^= tk_ns << 13;
+    tk_ns ^= tk_ns >> 17;
+    tk_ns ^= tk_ns << 5;
+    return (float)(tk_ns >> 8) * (2.0f / 16777216.0f) - 1.0f;
+}
+static float tk_u(void) { return 0.5f + 0.5f * tk_noise(); }
+static uint32_t tk_seed(void) { return (uint32_t)(wrnd() * 16777215.0f) + 1u; }
+static void tk_hit(const tk_hit_t *h)
+{
+    float a = h->amp, inc = h->inc;
+    uint32_t seed = h->seed;
+    uint8_t kind = h->kind;
+    if (kind == TK_AUTO) {                   /* RAIN makes some of them drops; GLITCH stutters, zaps, crushes */
+        kind = TK_PLAIN;
+        if (wrnd() < 0.5f * tk_rain) {
+            kind = TK_DROP;
+        } else if (wrnd() < 0.6f * tk_glitch) {
+            float q = wrnd();
+            tk_glitches++;
+            if (q < 0.4f) {                  /* a stutter: copies 1.4 - 7 ms apart, the same noise, fading */
+                int32_t n = 2 + (int32_t)(wrnd() * 3.99f), sp = 30 + (int32_t)(wrnd() * 125.0f), j;
+                seed = tk_seed();
+                for (j = 1; j <= n; j++)
+                    tk_put(sp * j, a * (1.0f - 0.14f * (float)j), h->send, inc, TK_PLAIN, seed);
+            } else {
+                kind = q < 0.72f ? TK_ZAP : TK_CRUSH;
+            }
+        }
     }
-    tk_dec = exp2_(-10.0f / (float)tk_left);   /* down 60 dB over its length */
-    tk_pan = (wrnd() - 0.5f) * 1.2f;
+    tk_ns = seed ? seed : tk_seed();
+    tk_kind = kind;
+    tk_amp = a;
+    tk_send = h->send;
+    tk_inc = inc;
+    tk_ph = 0.0f;
+    if (kind == TK_ZAP) {                    /* a square sweeping through the aliasing: down, now and then up */
+        float from = 0.3f + 0.15f * wrnd(), to = 0.012f + 0.02f * wrnd();
+        if (wrnd() < 0.3f) {
+            float t = from;
+            from = 2.0f * to;
+            to = t;
+        }
+        tk_left = 50 + (int32_t)(wrnd() * 150.0f);
+        tk_inc = from;
+        tk_incm = exp2_(log2_(to / from) / (float)tk_left);
+        tk_amp *= 0.8f;
+        tk_pan = (wrnd() - 0.5f) * 1.2f;
+    } else if (kind == TK_CRUSH) {           /* noise held 4 - 12 samples, three levels, chopped on and off */
+        tk_hold_n = 4 + (int32_t)(wrnd() * 8.99f);
+        tk_hold_k = 0;
+        tk_chop = tk_chop_k = 6 + (int32_t)(wrnd() * 18.0f);
+        tk_chop_on = 1;
+        tk_left = 90 + (int32_t)(wrnd() * 180.0f);
+        tk_pan = (wrnd() - 0.5f) * 1.2f;
+    } else if (kind == TK_DROP) {            /* a water drop: a bubble, 1.3 - 3.6 kHz, ringing up 1.5 - 2x */
+        tk_left = 110 + (int32_t)(wrnd() * 260.0f);
+        tk_inc = 1300.0f / FS * exp2_(1.47f * wrnd());
+        tk_incm = exp2_((0.55f + 0.5f * wrnd()) / (float)tk_left);
+        tk_amp *= 2.0f;                      /* (the highpass takes more of it) */
+        tk_pan = (wrnd() - 0.5f) * 1.4f;
+    } else {                                 /* a tick: its length, hold and place from its own noise (a stutter's
+                                              * copies, the same) */
+        if (inc > 0.0f) {                    /* a square: 0.5 - 2.5 ms */
+            tk_left = 11 + (int32_t)(tk_u() * 44.0f);
+        } else {                             /* noise held 1..3 samples (up to 6 with GLITCH): 0.4 - 4 ms */
+            tk_hold_n = 1 + (int32_t)(tk_u() * (2.99f + 3.0f * tk_glitch));
+            tk_hold_k = 0;
+            tk_left = 9 + (int32_t)(tk_u() * 80.0f);
+        }
+        tk_pan = (tk_u() - 0.5f) * 1.2f;
+    }
+    tk_dec = exp2_((kind == TK_DROP ? -6.6f : -10.0f) / (float)tk_left);   /* down 60 dB over it (a drop, 40) */
     tk_hits++;
-    tk_throws += send > 0.0f;
+    tk_throws += h->send > 0.0f;
 }
 static float tk_sq_inc(void)                 /* a groove hit's square, now and then: FS/4, /6 or /8 (5.5, 3.7, 2.8 kHz) */
 {
     float r = wrnd();
     return r > 0.2f ? 0.0f : r < 0.08f ? 0.25f : r < 0.14f ? 1.0f / 6.0f : 0.125f;
 }
+static void sg_at(int s)                     /* the surge's energy, and the groove's level, at step s of this bar */
+{
+    float x = ((float)sg_bar + (float)s * (1.0f / (float)TK_STEPS)) / (float)(sg_len ? sg_len : 1u);
+    sg_e = sg_phase == 1 ? x : sg_phase == 2 ? 1.0f : sg_phase == 3 ? 1.0f - x : 0.0f;
+    sg_m = sg_phase == 1 ? x * (0.3f + 0.7f * x) : 1.0f;
+}
+static float tk_busy_now(void)               /* BUSY, and the surge's: sparse as it comes from nothing, then busy */
+{
+    return clampf(tk_busy + 0.5f * sg_e - (sg_phase == 1 ? 0.35f * (1.0f - sg_e) : 0.0f), 0.0f, 1.0f);
+}
+static void tk_thunder(float near)           /* thunder: a surge, likely; the nearer, the likelier */
+{
+    if (!sg_phase && tk_lvl > 0.0f && wrnd() < 0.3f + 0.5f * near)
+        sg_armed = 1;
+}
 static void tk_new_bar(void)
 {
     uint32_t b = ++tk_bar;
     float r = wrnd();
-    if ((b & 3u) == 1u && b > 1u && wrnd() < 0.2f + 0.6f * evolve)   /* a new phrase: maybe a new groove */
+    if (sg_phase && ++sg_bar >= sg_len) {    /* the surge, bar by bar */
+        sg_bar = 0;
+        if (sg_phase == 1) {
+            sg_phase = 2;
+            sg_len = 4u + (uint32_t)(wrnd() * 4.99f);
+        } else if (sg_phase == 2) {
+            sg_phase = 3;
+            sg_len = 8u + (uint32_t)(wrnd() * 8.99f);
+        } else {
+            sg_phase = 0;
+        }
+    } else if (!sg_phase && tk_lvl > 0.0f && (sg_armed || ((b & 7u) == 1u && b > 1u && wrnd() < 0.04f * evolve))) {
+        sg_phase = 1;                        /* from nothing over two to four bars, into a driving groove */
+        sg_bar = 0;
+        sg_len = 2u + (uint32_t)(wrnd() * 2.99f);
+        tk_pat = (uint8_t)(wrnd() < 0.5f ? 3 : 1);
+        tk_surges++;
+    }
+    sg_armed = 0;
+    sg_at(0);
+    if (!sg_phase && (b & 3u) == 1u && b > 1u && wrnd() < 0.2f + 0.6f * evolve)   /* every four bars: maybe a new groove */
         tk_pat = (uint8_t)((tk_pat + 1u + (uint32_t)(wrnd() * (float)(TK_NPAT - 1) * 0.999f)) % TK_NPAT);
     tk_fill = (uint8_t)(wrnd() * (float)TK_NFILL * 0.999f);
-    if ((b & 7u) == 0u && r < 0.25f + 0.5f * evolve)
-        tk_from = 8;                         /* the eighth bar: half a bar of fill */
-    else if ((b & 3u) == 0u)
-        tk_from = 12;                        /* the phrase's last beat */
-    else if (r < 0.12f + 0.3f * tk_lvl)
+    if (sg_phase == 1 && sg_bar + 1u == sg_len)
+        tk_from = sg_len > 2u ? 8 : 12;      /* the surge's lead-in rolls into the big groove */
+    else if ((b & 15u) == 0u && r < 0.25f + 0.5f * evolve)
+        tk_from = 8;                         /* the sixteenth bar: half a bar of fill */
+    else if ((b & 7u) == 0u)
+        tk_from = 12;                        /* the phrase's (eight bars') last beat */
+    else if (r < 0.04f + 0.2f * tk_busy_now())
         tk_from = 15;                        /* a roll into the downbeat */
     else
         tk_from = TK_STEPS;
@@ -1342,7 +1452,7 @@ static void tk_new_bar(void)
 static void ticks_block(void)                /* each control block: a new step? */
 {
     int s = (int)((beats & 3u) << 2) + (int)(beat_pos * 4.0f), v, n, j;
-    float six, base, a;
+    float six, base, a, bz;
     if (s > TK_STEPS - 1)
         s = TK_STEPS - 1;
     if (s == tk_last)
@@ -1352,8 +1462,12 @@ static void ticks_block(void)                /* each control block: a new step? 
         tk_new_bar();
     if (tk_lvl <= 0.0f || kick_gate < 0.01f || !playing || frozen)
         return;
+    sg_at(s);
+    bz = tk_busy_now();
     six = 60.0f / tb_tempo() * FS * 0.25f;   /* a 16th, in samples */
-    base = TK_GAIN * (0.35f + 0.65f * tk_lvl) * kick_gate;
+    base = TK_GAIN * (0.15f + 0.85f * (tk_lvl + (1.0f - tk_lvl) * 0.4f * sg_e)) * kick_gate * sg_m;
+    if (base < 1e-4f)
+        return;
     if (s >= tk_from) {                      /* the fill: its own hits, rising, into the echo */
         int len = TK_STEPS - tk_from, i = (s - tk_from) * 4 / len;
         n = tk_from == 15 ? 3 + (int)(wrnd() * 1.99f) : TK_FILL[tk_fill][i];
@@ -1361,25 +1475,25 @@ static void ticks_block(void)                /* each control block: a new step? 
             float f = ((float)(s - tk_from) + (float)j / (float)n) / (float)len;   /* 0..1 through the fill */
             float inc = wrnd() < 0.55f ? 0.1f + 0.15f * f : 0.0f;                 /* the squares rise */
             tk_put((int32_t)((float)j * six / (float)n), base * (0.45f + 0.55f * f) * (0.85f + 0.3f * wrnd()),
-                   TK_THROW, inc);
+                   TK_THROW, inc, TK_AUTO, 0u);
         }
         return;
     }
     v = TK_PAT[tk_pat][s];
     if (!v)
         return;
-    if (wrnd() >= (v == 3 ? 0.97f : v == 2 ? 0.5f + 0.5f * tk_lvl : 0.15f + 0.75f * tk_lvl))
+    if (wrnd() >= (v == 3 ? 0.45f + 0.45f * bz : v == 2 ? 0.2f + 0.45f * bz : 0.05f + 0.45f * bz))
         return;                              /* this bar it rests (ghosts most often) */
     a = base * (v == 3 ? 1.0f : v == 2 ? 0.65f : 0.35f) * (0.88f + 0.24f * wrnd());
     {
         int32_t at = (s & 1) ? (int32_t)(TK_SWING[tk_pat] * six) : 0;
-        if (wrnd() < 0.1f + 0.3f * tk_lvl) {  /* a roll: the 16th split in two, three or four, into the echo */
+        if (wrnd() < 0.04f + 0.2f * bz) {    /* a roll: the 16th split in two, three or four, into the echo */
             n = 2 + (int)(wrnd() * 2.99f);
             for (j = 0; j < n; j++)
                 tk_put(at + (int32_t)((float)j * (six - (float)at) / (float)n), a * (1.0f - 0.12f * (float)j),
-                       TK_THROW, wrnd() < 0.4f ? 0.125f + 0.06f * (float)j : 0.0f);
+                       TK_THROW, wrnd() < 0.4f ? 0.125f + 0.06f * (float)j : 0.0f, TK_AUTO, 0u);
         } else {
-            tk_put(at + (int32_t)(wrnd() * 22.0f), a, 0.0f, tk_sq_inc());   /* (up to a millisecond late) */
+            tk_put(at + (int32_t)(wrnd() * 22.0f), a, 0.0f, tk_sq_inc(), TK_AUTO, 0u);   /* (up to 1 ms late) */
         }
     }
 }
@@ -1390,21 +1504,41 @@ static inline void ticks_tick(float *l, float *r, float *send)
     uint32_t i;
     for (i = 0; i < tk_qn;) {
         if (--tk_q[i].at <= 0) {
-            tk_hit(tk_q[i].amp, tk_q[i].send, tk_q[i].inc);
+            tk_hit_t h = tk_q[i];
             tk_q[i] = tk_q[--tk_qn];
+            tk_hit(&h);
         } else {
             i++;
         }
     }
     if (tk_left > 0) {
-        if (tk_inc > 0.0f) {
+        if (tk_kind == TK_DROP) {
             tk_ph += tk_inc;
             if (tk_ph >= 1.0f)
                 tk_ph -= 1.0f;
+            tk_inc *= tk_incm;
+            x = sin_turns(tk_ph);
+        } else if (tk_kind == TK_CRUSH) {
+            if (--tk_hold_k <= 0) {
+                float q = tk_noise();
+                tk_val = q > 0.33f ? 1.0f : q < -0.33f ? -1.0f : 0.0f;
+                tk_hold_k = tk_hold_n;
+            }
+            if (--tk_chop_k <= 0) {
+                tk_chop_on ^= 1u;
+                tk_chop_k = tk_chop;
+            }
+            x = tk_chop_on ? tk_val : 0.0f;
+        } else if (tk_inc > 0.0f) {          /* a square (a zap's sweeping) */
+            tk_ph += tk_inc;
+            if (tk_ph >= 1.0f)
+                tk_ph -= 1.0f;
+            if (tk_kind == TK_ZAP)
+                tk_inc *= tk_incm;
             x = tk_ph < 0.5f ? 1.0f : -1.0f;
         } else {
             if (--tk_hold_k <= 0) {
-                tk_val = 2.0f * wrnd() - 1.0f;
+                tk_val = tk_noise();
                 tk_hold_k = tk_hold_n;
             }
             x = tk_val;
@@ -1432,6 +1566,362 @@ static void ticks_reset(void)
     tk_bar = 0;
     tk_from = TK_STEPS;
     tk_pat = (uint8_t)(wrnd() * (float)TK_NPAT * 0.999f);
+    sg_phase = sg_armed = 0;
+    sg_bar = sg_len = 0;
+    sg_e = 0.0f;
+    sg_m = 1.0f;
+}
+
+/* the RAIN: a storm around the drone, made of what rain is made of. A sizzle of thousands of tiny drops a second
+ * (each a click; together a hiss with grain in it), a roar under a downpour, drops tapping on things (each a short
+ * ring at a pitch of its own), drops into water (a bubble, its pitch rising as it rings: the plink), and thunder: a
+ * crack when it is close (into the room), then the rumble, rolling in peals for seconds, low and wide. RAIN sets the
+ * storm's size; EVOLVE how far it swings between lulls and squalls, SPEED how fast the fronts pass; gusts move it in
+ * level, brightness and place. Thunder comes when it pours, and often sets the TICKS off (a surge). While a drone
+ * sounds and plays; the room gets a little of it */
+#define RN_NT 6                              /* taps ringing at once */
+#define RN_NB 6                              /* bubbles */
+#define TH_NP 8                              /* a thunder's peals, at most */
+#define TH_GAIN 0.45f                        /* the rumble: a near one peaks near -6 dBFS, rms near -26 */
+#define TH_CRACK 0.25f
+static uint32_t rx = 0x9E3779B9u;            /* the rain's own dice: the drone's weather stays as it was */
+static float rrnd(void)
+{
+    rx ^= rx << 13;
+    rx ^= rx >> 17;
+    rx ^= rx << 5;
+    return (float)(rx >> 8) * (1.0f / 16777216.0f);
+}
+static float rbip(void) { return 2.0f * rrnd() - 1.0f; }
+static float rn_sqrt(float x) { return x > 1e-12f ? exp2_(0.5f * log2_(x)) : 0.0f; }
+static float rn_amt, rn_gate, rn_s, rn_st, rn_gust, rn_gust_t, k_rgate, k_gust;   /* RAIN; the storm now, its aim */
+static uint32_t rn_front, rn_gust_n, rn_gap;
+static float rn_wp, rn_wamp, rn_wk, rn_bal, rn_ramp, rn_tp, rn_tamp, rn_bp, rn_bamp;   /* this block's rain */
+static float rn_whx[2], rn_why[2], rn_wl[2], rn_r1[2], rn_r2[2], rn_rh[2];   /* the sizzle's, the roar's filters */
+static struct { float c, r2, y1, y2, gl, gr; int32_t left; } rn_t[RN_NT];
+static struct { float ph, inc, incm, amp, dec, gl, gr; int32_t left; } rn_b[RN_NB];
+static float rn_sl, rn_sr;                   /* into the room (the next sample's) */
+static uint32_t rn_thunders;                 /* (counted, for tools/render.c) */
+static uint8_t th_on;
+static uint32_t th_np, th_mod_n;
+static float th_t, th_end, th_lvl, th_pan, th_env, th_denv, th_mod, th_mod_t, th_crack, th_ck, th_cx;
+static struct { float at, amp, att, dec; } th_p[TH_NP];
+static bq_t th_lp;
+static float th_g1[2], th_g2[2];
+static void thunder_start(void)              /* near when it pours: a crack, a fast swell, short peals; far: slow, low */
+{
+    float d = clampf(rrnd() * (1.25f - rn_s), 0.0f, 1.0f), near = 1.0f - d, spread = 1.5f + 4.5f * d;
+    uint32_t k;
+    th_on = 1;
+    th_t = th_end = 0.0f;
+    th_lvl = 0.35f + 0.65f * near;
+    th_pan = 0.7f * rbip();
+    bq_lowpass(&th_lp, 70.0f + 230.0f * near, 2.0f);
+    th_np = 3u + (uint32_t)(rrnd() * 5.99f);
+    for (k = 0; k < th_np; k++) {
+        th_p[k].at = k ? rrnd() * spread : 0.02f + 0.3f * d * rrnd();
+        th_p[k].amp = k ? 0.3f + 0.7f * rrnd() : 1.0f;
+        th_p[k].att = (0.04f + 0.45f * d) * (0.5f + rrnd());
+        th_p[k].dec = 0.5f + 2.0f * rrnd() + 1.5f * d;
+        th_end = maxf(th_end, th_p[k].at + th_p[k].att + 5.0f * th_p[k].dec);
+    }
+    th_crack = near > 0.55f ? (near - 0.55f) * 2.2f : 0.0f;
+    th_ck = exp2_(-1.4426950f / ((0.05f + 0.15f * rrnd()) * FS));
+    rn_thunders++;
+    tk_thunder(near);
+}
+static void thunder_block(void)              /* the peals' envelope, rolling (a slow random sway in it) */
+{
+    float e = 0.0f;
+    uint32_t k;
+    if (!th_on)
+        return;
+    th_t += (float)BLK / FS;
+    for (k = 0; k < th_np; k++) {
+        float u = th_t - th_p[k].at;
+        if (u > 0.0f)
+            e += th_p[k].amp * (u < th_p[k].att ? u / th_p[k].att
+                                                : exp2_(-1.4426950f * (u - th_p[k].att) / th_p[k].dec));
+    }
+    if (th_mod_n) {
+        th_mod_n--;
+    } else {
+        th_mod_t = 0.5f + 0.5f * rrnd();
+        th_mod_n = 25u + (uint32_t)(rrnd() * 60.0f);
+    }
+    th_mod += (th_mod_t - th_mod) * 0.08f;
+    e = minf(e, 1.4f) * th_lvl * th_mod * rn_gate * TH_GAIN;   /* (peals piling up: held under) */
+    th_denv = (e - th_env) * (1.0f / (float)BLK);
+    if (th_t > th_end) {
+        th_on = 0;
+        th_env = th_denv = 0.0f;
+    }
+}
+static void rain_block(void)
+{
+    float want = playing && !frozen ? kick_gate : 0.0f, i, f, rms, step = (float)BLK / FS;
+    rn_gate += (want - rn_gate) * k_rgate;
+    if (rn_front) {                          /* the fronts: a lull, steady rain or a squall */
+        rn_front--;
+    } else {
+        float r = rrnd(), mood = r < 0.3f ? 0.3f : r < 0.72f ? 1.0f : 1.8f;
+        rn_st = clampf(rn_amt * (1.0f + evolve * (mood - 1.0f)), 0.0f, 1.0f);
+        rn_front = (uint32_t)((20.0f + 50.0f * rrnd()) / ev_speed * FS / (float)BLK);
+    }
+    rn_s += (rn_st - rn_s) * pole(rn_amt <= 0.0f ? 1.5f : (rn_st > rn_s ? 10.0f : 16.0f) / ev_speed, (float)BLK);
+    if (rn_gust_n) {                         /* gusts */
+        rn_gust_n--;
+    } else {
+        rn_gust_t = rbip() * (0.25f + 0.75f * evolve);
+        rn_gust_n = (uint32_t)((1.5f + 5.0f * rrnd()) / ev_speed * FS / (float)BLK);
+    }
+    rn_gust += (rn_gust_t - rn_gust) * k_gust;
+    i = clampf(rn_s * (1.0f + 0.35f * rn_gust), 0.0f, 1.0f);
+    f = minf(1.0f, 8.0f * rn_s) * rn_gate;   /* (in from nothing) */
+    rn_wp = (1200.0f + 8500.0f * i * (0.4f + 0.6f * i)) / FS;   /* dense even when light: a fine hiss of drops */
+    rms = (0.008f + 0.055f * i) * f;
+    rn_wamp = rms * 1.6f / rn_sqrt(rn_wp * (1.0f / 7.0f));
+    rn_wk = 1.0f - exp2_(-1.4426950f * 6.2831853f * (2600.0f + 5000.0f * i) / FS);
+    rn_bal = 0.3f * rn_gust;
+    rn_ramp = 0.3f * i * i * f;
+    rn_tp = (2.0f + 50.0f * i) / FS;
+    rn_tamp = (0.05f + 0.07f * i) * f;
+    rn_bp = (0.3f + 10.0f * i) / FS;
+    rn_bamp = 0.07f * f;
+    if (rn_gap) {                            /* thunder, when it pours: up to 2.5 a minute; 18 s apart at least */
+        rn_gap--;
+    } else if (rn_s > 0.35f && rn_gate > 0.5f && !th_on) {
+        float x = (rn_s - 0.35f) / 0.65f;
+        if (rrnd() < 2.5f / 60.0f * x * rn_sqrt(x) * step) {
+            thunder_start();
+            rn_gap = (uint32_t)(18.0f / ev_speed * FS / (float)BLK);
+        }
+    }
+    thunder_block();
+}
+static inline void rain_tick(float *l, float *r)
+{
+    float ol = 0.0f, orr = 0.0f, tl = 0.0f, tr = 0.0f, sl, sr;
+    uint32_t k;
+    if (rn_gate > 1e-4f && rn_s > 1e-4f) {
+        int c;
+        float w[2];
+        for (c = 0; c < 2; c++) {            /* the sizzle: tiny drops, each a click; the roar under a downpour */
+            float x = 0.0f, y;
+            if (rrnd() < rn_wp) {
+                float u = rrnd();
+                x = (rrnd() < 0.5f ? -rn_wamp : rn_wamp) * u * u * u;
+            }
+            y = 0.834f * (rn_why[c] + x - rn_whx[c]);   /* highpass ~700 Hz */
+            rn_whx[c] = x;
+            rn_why[c] = y;
+            rn_wl[c] += (y - rn_wl[c]) * rn_wk; /* lowpass, brighter as it pours */
+            w[c] = rn_wl[c];
+            if (rn_ramp > 1e-5f) {
+                rn_r1[c] += (rbip() - rn_r1[c]) * 0.226f;   /* ~900 Hz, twice, less what is under ~150 Hz */
+                rn_r2[c] += (rn_r1[c] - rn_r2[c]) * 0.226f;
+                rn_rh[c] += (rn_r2[c] - rn_rh[c]) * 0.042f;
+                w[c] += rn_ramp * (rn_r2[c] - rn_rh[c]);
+            }
+        }
+        ol = w[0] * (1.0f - rn_bal);
+        orr = w[1] * (1.0f + rn_bal);
+        if (rrnd() < rn_tp) {                /* a drop taps something: a ring at its pitch, 1 - 13 ms */
+            uint32_t j = 0;
+            float hz = 700.0f * exp2_(2.7f * rrnd()), tau = rrnd() < 0.8f ? 0.0012f + 0.003f * rrnd()
+                                                                           : 0.005f + 0.008f * rrnd();
+            float rr = exp2_(-1.4426950f / (tau * FS)), u = rrnd(), p = rbip();
+            for (k = 1; k < RN_NT; k++)
+                if (rn_t[k].left < rn_t[j].left)
+                    j = k;
+            rn_t[j].c = 2.0f * rr * cos_turns(hz / FS);
+            rn_t[j].r2 = rr * rr;
+            rn_t[j].y1 = rn_tamp * (0.15f + 0.85f * u * u) * sin_turns(hz / FS);
+            rn_t[j].y2 = 0.0f;
+            rn_t[j].gl = 1.0f - 0.7f * p;
+            rn_t[j].gr = 1.0f + 0.7f * p;
+            rn_t[j].left = (int32_t)(6.9f * tau * FS);
+        }
+        if (rrnd() < rn_bp) {                /* a drop into water: a bubble, 0.9 - 3.6 kHz, rising as it rings */
+            uint32_t j = 0;
+            float hz = 900.0f * exp2_(2.0f * rrnd()), len = 80.0f + 300.0f * rrnd(), p = rbip();
+            for (k = 1; k < RN_NB; k++)
+                if (rn_b[k].left < rn_b[j].left)
+                    j = k;
+            rn_b[j].ph = 0.0f;
+            rn_b[j].inc = hz / FS;
+            rn_b[j].incm = exp2_((0.4f + 0.7f * rrnd()) / len);
+            rn_b[j].amp = rn_bamp * (0.3f + 0.7f * rrnd()) * (1.4f - 0.4f * (hz - 900.0f) / 2700.0f);   /* big: low */
+            rn_b[j].dec = exp2_(-6.64f / len);
+            rn_b[j].gl = 1.0f - 0.8f * p;
+            rn_b[j].gr = 1.0f + 0.8f * p;
+            rn_b[j].left = (int32_t)len;
+        }
+    }
+    for (k = 0; k < RN_NT; k++)
+        if (rn_t[k].left > 0) {
+            float y = rn_t[k].c * rn_t[k].y1 - rn_t[k].r2 * rn_t[k].y2;
+            rn_t[k].y2 = rn_t[k].y1;
+            rn_t[k].y1 = y;
+            rn_t[k].left--;
+            tl += y * rn_t[k].gl;
+            tr += y * rn_t[k].gr;
+        }
+    for (k = 0; k < RN_NB; k++)
+        if (rn_b[k].left > 0) {
+            float y;
+            rn_b[k].ph += rn_b[k].inc;
+            if (rn_b[k].ph >= 1.0f)
+                rn_b[k].ph -= 1.0f;
+            rn_b[k].inc *= rn_b[k].incm;
+            y = sin_turns(rn_b[k].ph) * rn_b[k].amp;
+            rn_b[k].amp *= rn_b[k].dec;
+            rn_b[k].left--;
+            tl += y * rn_b[k].gl;
+            tr += y * rn_b[k].gr;
+        }
+    sl = 0.3f * ol + 0.5f * tl;
+    sr = 0.3f * orr + 0.5f * tr;
+    ol += tl;
+    orr += tr;
+    if (th_on) {                             /* the thunder: low and wide, a growl over it; the crack into the room */
+        float cn = rbip(), a = 0.6f * cn + 0.4f * rbip(), b = 0.6f * cn + 0.4f * rbip(), ya, yb;
+        th_env += th_denv;
+        th_g1[0] += (a - th_g1[0]) * 0.133f;
+        th_g2[0] += (th_g1[0] - th_g2[0]) * 0.05f;
+        th_g1[1] += (b - th_g1[1]) * 0.133f;
+        th_g2[1] += (th_g1[1] - th_g2[1]) * 0.05f;
+        ya = th_env * (2.5f * bq_run(&th_lp, 0, a) + 0.5f * (th_g1[0] - th_g2[0]));
+        yb = th_env * (2.5f * bq_run(&th_lp, 1, b) + 0.5f * (th_g1[1] - th_g2[1]));
+        ol += ya * (1.0f - 0.5f * th_pan);
+        orr += yb * (1.0f + 0.5f * th_pan);
+        if (th_crack > 1e-4f) {
+            float x = rbip() * (rrnd() < 0.25f ? 1.0f : 0.15f), y = (x - th_cx) * th_crack * TH_CRACK * rn_gate;
+            th_cx = x;
+            th_crack *= th_ck;
+            ol += 0.5f * y * (1.0f - 0.5f * th_pan);
+            orr += 0.5f * y * (1.0f + 0.5f * th_pan);
+            sl += y;
+            sr += y;
+        }
+    }
+    *l += ol;
+    *r += orr;
+    rn_sl = sl;
+    rn_sr = sr;
+}
+static void rain_reset(void)
+{
+    uint32_t k;
+    static const bq_t zb;
+    rn_gate = rn_s = rn_st = rn_gust = rn_gust_t = 0.0f;
+    rn_front = rn_gust_n = rn_gap = 0;
+    rn_sl = rn_sr = 0.0f;
+    for (k = 0; k < 2; k++)
+        rn_whx[k] = rn_why[k] = rn_wl[k] = rn_r1[k] = rn_r2[k] = rn_rh[k] = th_g1[k] = th_g2[k] = 0.0f;
+    for (k = 0; k < RN_NT; k++)
+        rn_t[k].left = 0;
+    for (k = 0; k < RN_NB; k++)
+        rn_b[k].left = 0;
+    th_on = 0;
+    th_env = th_denv = th_crack = th_cx = 0.0f;
+    th_mod = 1.0f;
+    th_mod_n = 0;
+    th_lp = zb;
+    k_rgate = pole(1.5f, (float)BLK);
+    k_gust = pole(1.2f, (float)BLK);
+}
+
+/* the TAPE, on all of it after the FILTER: wow (a slow, uneven waver of pitch), flutter (a fast, small one), the
+ * drift of a worn transport, the peaks saturated, the top darker; past half, now and then the tape lifts off the
+ * head for a moment (a dip, duller). At 0 a straight wire, 6.8 ms late */
+#define TP_N 512u
+#define TP_D0 150.0f
+static float tp_buf[2][TP_N];
+static uint32_t tp_w, tp_drn, tp_dropn;
+static float tp_amt, tp_g, tp_d = TP_D0, tp_dd, tp_wow, tp_wrate = 0.55f, tp_f1, tp_f2, tp_dr, tp_drt;
+static float tp_s, tp_k = 1.0f, tp_drive = 1.0f, tp_inv = 1.0f, tp_lp[2], tp_drop = 1.0f, tp_dropt = 1.0f;
+static float k_tpdr, k_tpdrop;
+static void tape_block(void)
+{
+    float g, w, d, fc, step = (float)BLK / FS;
+    tp_g += (tp_amt - tp_g) * k_filt;
+    g = tp_g;
+    tp_wow += tp_wrate * step;
+    if (tp_wow >= 1.0f) {                    /* each turn of the wow a little different */
+        tp_wow -= 1.0f;
+        tp_wrate = 0.4f + 0.3f * rrnd();
+    }
+    tp_f1 += 6.3f * step;
+    if (tp_f1 >= 1.0f)
+        tp_f1 -= 1.0f;
+    tp_f2 += 10.7f * step;
+    if (tp_f2 >= 1.0f)
+        tp_f2 -= 1.0f;
+    if (tp_drn) {
+        tp_drn--;
+    } else {
+        tp_drt = rbip();
+        tp_drn = (uint32_t)((0.8f + 2.0f * rrnd()) * FS / (float)BLK);
+    }
+    tp_dr += (tp_drt - tp_dr) * k_tpdr;
+    w = g * (0.35f + 0.65f * g);             /* wow and drift: +-130 samples (about +-25 cents) at full */
+    d = TP_D0 + w * (85.0f * sin_turns(tp_wow) + 45.0f * tp_dr) + g * (sin_turns(tp_f1) + 0.45f * sin_turns(tp_f2));
+    tp_dd = (d - tp_d) * (1.0f / (float)BLK);
+    if (tp_dropn) {
+        if (!--tp_dropn)
+            tp_dropt = 1.0f;
+    } else if (g > 0.45f && rrnd() < (g - 0.45f) * (g - 0.45f) * 0.6f * step) {   /* at full, one in ~6 s */
+        tp_dropt = 0.3f + 0.45f * rrnd();
+        tp_dropn = 1u + (uint32_t)((0.04f + 0.18f * rrnd()) * FS / (float)BLK);
+    }
+    tp_drop += (tp_dropt - tp_drop) * k_tpdrop;
+    tp_s = minf(1.0f, 4.0f * g);
+    fc = (9800.0f - 6600.0f * g) * (0.35f + 0.65f * tp_drop);
+    tp_k = 1.0f - exp2_(-1.4426950f * 6.2831853f * fc / FS);
+    tp_drive = 1.0f + 2.4f * g;
+    tp_inv = 1.0f / tp_drive;
+}
+static inline void tape_tick(float *l, float *r)
+{
+    float rp, fr, o[2];
+    int32_t i0, i1, c;
+    tp_d += tp_dd;
+    tp_buf[0][tp_w] = *l;
+    tp_buf[1][tp_w] = *r;
+    rp = (float)tp_w - tp_d;
+    if (rp < 0.0f)
+        rp += (float)TP_N;
+    i0 = (int32_t)rp;
+    fr = rp - (float)i0;
+    i1 = (i0 + 1) & (int32_t)(TP_N - 1u);
+    for (c = 0; c < 2; c++) {
+        float a = tp_buf[c][i0], u, y;
+        a += (tp_buf[c][i1] - a) * fr;
+        u = clampf(a * tp_drive, -1.5f, 1.5f);   /* a cubic: unity low down, flat at the top */
+        y = (u - 0.14814815f * u * u * u) * tp_inv;
+        y = a + tp_s * (y - a);
+        tp_lp[c] += (y - tp_lp[c]) * tp_k;
+        y += tp_s * (tp_lp[c] - y);
+        o[c] = y * tp_drop;
+    }
+    *l = o[0];
+    *r = o[1];
+    tp_w = (tp_w + 1u) & (TP_N - 1u);
+}
+static void tape_reset(void)
+{
+    uint32_t i;
+    for (i = 0; i < TP_N; i++)
+        tp_buf[0][i] = tp_buf[1][i] = 0.0f;
+    tp_w = tp_drn = tp_dropn = 0;
+    tp_d = TP_D0;
+    tp_dd = tp_dr = tp_drt = 0.0f;
+    tp_g = tp_amt;
+    tp_lp[0] = tp_lp[1] = 0.0f;
+    tp_drop = tp_dropt = 1.0f;
+    k_tpdr = pole(0.6f, (float)BLK);
+    k_tpdrop = pole(0.012f, (float)BLK);
 }
 
 /* the vault's input: nothing under 300 Hz goes in (two biquads, a 4th-order Butterworth) */
@@ -1499,6 +1989,8 @@ static void control_block(void)
     vault_block();
     pump_block();
     ticks_block();
+    rain_block();
+    tape_block();
     filter_block();
     delay_block();
     kick_gate += ((drone_note >= 0 ? 1.0f : 0.0f) - kick_gate) * k_kgate;
@@ -1609,7 +2101,7 @@ static void engine_tick(float *ol, float *orr)
     /* the vault, fed nothing under 300 Hz: the room rings bright and stays out of the low end */
     {
         float vl = bq_run(&vin2, 0, bq_run(&vin1, 0, sl)), vr = bq_run(&vin2, 1, bq_run(&vin1, 1, sr));
-        vault_tick(vl, vr, &wl, &wr);
+        vault_tick(vl + rn_sl, vr + rn_sr, &wl, &wr);   /* (and a little of the rain) */
     }
     TB_PROBE(sl, sr, wl, wr);
     b = g_mix;
@@ -1630,8 +2122,8 @@ static void engine_tick(float *ol, float *orr)
     lim_g += lim_dg;
     ml *= lim_g;
     mr *= lim_g;
-    /* the DELAY on everything, the TICKS' throws into it, the TICKS dry after it; the PULSE under it, dry (no
-     * echo, no room); the FILTER on all of it */
+    /* the DELAY on everything, the TICKS' throws into it, the TICKS dry after it, the RAIN; the PULSE under it,
+     * dry (no echo, no room); the FILTER on all of it, then the TAPE */
     {
         float tl = 0.0f, tr = 0.0f, ts;
         ticks_tick(&tl, &tr, &ts);
@@ -1639,11 +2131,13 @@ static void engine_tick(float *ol, float *orr)
         ml += tl;
         mr += tr;
     }
+    rain_tick(&ml, &mr);
     {
         float k = kick_tick();
         ml = filter_run(0, ml + k);
         mr = filter_run(1, mr + k);
     }
+    tape_tick(&ml, &mr);                     /* the TAPE on all of it */
     /* the speaker's highpass, crossfaded in while nothing is in the jack */
     {
         float hl = bq_run(&spk2, 0, bq_run(&spk1, 0, ml)), hr = bq_run(&spk2, 1, bq_run(&spk1, 1, mr));
@@ -1715,6 +2209,8 @@ void tb_init(uint32_t seed)
     k_lme = pole(0.05f, 1.0f);
     kick_gate = kick_amp = kick_penv = kick_ph = kick_atk = 0.0f;
     ticks_reset();
+    rain_reset();
+    tape_reset();
     beats = 0;
     beat_pos = 0.0f;
     k_kpitch = exp2_(-1.4426950f / (0.035f * FS));
@@ -1867,7 +2363,20 @@ void tb_set_delay(float mix, float feedback, int div)
 }
 float tb_delay_ms(void) { return delay_target() * (1000.0f / FS); }
 void tb_set_pulse(float level) { kick_lvl = clampf(level, 0.0f, 1.0f); }
-void tb_set_ticks(float level) { tk_lvl = clampf(level, 0.0f, 1.0f); }
+void tb_set_ticks(float level, float busy, float glitch)
+{
+    tk_lvl = clampf(level, 0.0f, 1.0f);
+    tk_busy = clampf(busy, 0.0f, 1.0f);
+    tk_glitch = clampf(glitch, 0.0f, 1.0f);
+}
+void tb_set_rain(float amount)
+{
+    float a = clampf(amount, 0.0f, 1.0f);
+    if (a != rn_amt)
+        rn_front = 0;                        /* a new aim for the storm at once */
+    rn_amt = tk_rain = a;
+}
+void tb_set_tape(float amount) { tp_amt = clampf(amount, 0.0f, 1.0f); }
 uint32_t tb_beats(void) { return beats; }
 void tb_set_speaker(int on) { spk_to = on ? 1.0f : 0.0f; }
 void tb_reseed(uint32_t seed) { rng_a = seed; }
@@ -1882,6 +2391,13 @@ void tb_panic(void)
     kick_amp = 0.0f;
     tk_left = 0;
     tk_qn = 0;
+    sg_phase = 0;
+    th_on = 0;
+    th_env = th_denv = 0.0f;
+    for (i = 0; i < RN_NT; i++)
+        rn_t[i].left = 0;
+    for (i = 0; i < RN_NB; i++)
+        rn_b[i].left = 0;
     for (i = 0; i < NV; i++)
         vo[i].on = 0;
     for (i = 0; i < NG; i++)

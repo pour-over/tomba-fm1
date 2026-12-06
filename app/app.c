@@ -9,13 +9,17 @@
  *   moves it there over MORPH (the notes both share stay, the rest cross over one at a time); the drone's own key
  *   lets it go. It never sits still: EVOLVE moves each part's level, light, place and pitch, and now and then trades
  *   a part for another tone of the chord; SPEED makes all of that slower or faster. A low, muted pulse plays 4/4
- *   under it; a long bright room and a ping-pong echo round it.
+ *   under it, a glitchy hi-hat of digital ticks over it, rain around it if you like (a storm that comes and goes,
+ *   its thunder setting the ticks off); a long bright room and a ping-pong echo round it, a tape under all of it.
  *
- *   K1 FILTER (left a lowpass, the middle open, right a highpass)   K2 REVERB (wet)   K3 EVOLVE   K4 SPEED
- *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/16)   K4 PULSE
- *   ENV held:  K1 SWELL (a drone from nothing; letting go takes 1.5 times it)   K2 TICKS (a glitchy hi-hat, into the
- *              echo)   K3 DRONE (its level)   K4 COLOR
+ *   K1 FILTER (left a lowpass, the middle open, right a highpass)   K2 REVERB (wet)   K3 EVOLVE   K4 TAPE (wow,
+ *              flutter, saturation, a darker top)
+ *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/16)   K4 GLITCH (the
+ *              ticks: stutters, zaps, crushed bits)
+ *   ENV held:  K1 SWELL (a drone from nothing; letting go takes 1.5 times it)   K2 SPEED (EVOLVE's, and the storm's)
+ *              K3 DRONE (its level)   K4 COLOR
  *   LFO held:  K1 CLOUD (the memory's grains)   K2 STRUCTURE   K3 TIMBRE   K4 MEMORY (kept per lap)
+ *   ARP held:  K1 TICKS (their level)   K2 BUSY (ghosts, rolls, fills)   K3 RAIN (the storm's size)   K4 PULSE
  *   SELECT  MORPH: how long a new key takes        ALGO  TEMPO (MIDI clock overrides it)
  *   PRESET  the drone: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER (a sounding one morphs into it)
  *   EDIT    start over: the drone, the memory and the pulse go (the room rings out); the next key starts afresh
@@ -32,19 +36,22 @@
 #include "tomba_dsp.h"
 
 /* ------------------------------------------------------------------------------------------ settings --- */
-#define SET_MAGIC 0x544D4236u                /* "TMB6": TICKS where FADE was (FADE now follows SWELL). TMB5's carry
-                                              * over whole, TICKS at its default; TMB4's what still means the same
-                                              * (the drone, filter, echo, pulse, cloud, tempo, Bluetooth device);
-                                              * TMB3's the Bluetooth device, seed, octave and tempo */
+#define SET_MAGIC 0x544D4237u                /* "TMB7": the ARP page (TICKS, BUSY, RAIN, PULSE), TAPE, GLITCH. TMB6's
+                                              * and TMB5's carry over, the new ones (and TICKS) at their defaults;
+                                              * TMB4's what still means the same (the drone, filter, echo, pulse,
+                                              * cloud, tempo, Bluetooth device); TMB3's the Bluetooth device, seed,
+                                              * octave and tempo */
+#define SET_MAGIC_TMB6 0x544D4236u
 #define SET_MAGIC_TMB5 0x544D4235u
 #define SET_MAGIC_TMB4 0x544D4234u
 #define SET_MAGIC_TMB3 0x544D4233u
 typedef struct {
     uint32_t magic;
-    float filter, reverb, evolve, speed;     /* the four */
-    float decay, delay, pulse;               /* FX (TIME: div) */
-    float swell, ticks, drone_lvl, color;    /* ENV (TMB5: fade where ticks is) */
+    float filter, reverb, evolve, tape;      /* the four */
+    float decay, delay, glitch;              /* FX (TIME: div) */
+    float swell, speed, drone_lvl, color;    /* ENV */
     float strength, structure, timbre, keep; /* LFO: Tomba's cloud */
+    float ticks, busy, rain, pulse;          /* ARP */
     float morph, tempo;                      /* SELECT, ALGO */
     uint32_t seed;
     int8_t octave;
@@ -52,6 +59,19 @@ typedef struct {
     uint8_t ble_off;                         /* Bluetooth switched off (GLO held) */
     char dev[21];                            /* the Bluetooth MIDI device to find again ("" none) */
 } settings_t;
+typedef struct {                             /* TMB6's and TMB5's (TMB5: fade where ticks is) */
+    uint32_t magic;
+    float filter, reverb, evolve, speed;
+    float decay, delay, pulse;
+    float swell, ticks, drone_lvl, color;
+    float strength, structure, timbre, keep;
+    float morph, tempo;
+    uint32_t seed;
+    int8_t octave;
+    uint8_t drone, div;
+    uint8_t ble_off;
+    char dev[21];
+} settings6_t;
 typedef struct {                             /* TMB4's (2026-12-05, the first drone machine) */
     uint32_t magic;
     float filter, reverb, delay, pulse;
@@ -89,18 +109,22 @@ static void settings_defaults(void)
     set.filter = FILTER_HOME;
     set.reverb = 0.25f;
     set.evolve = 0.5f;
-    set.speed = 1.0f;
+    set.tape = 0.0f;
     set.decay = 14.0f;
     set.delay = 0.5f;
-    set.pulse = 0.35f;
+    set.glitch = 0.4f;
     set.swell = 4.0f;
-    set.ticks = 0.35f;
+    set.speed = 1.0f;
     set.drone_lvl = 1.0f;
     set.color = 0.3f;
     set.strength = 0.89f;                    /* Tomba's boot macros, the cloud's */
     set.structure = 0.71f;
     set.timbre = 1.62f;
     set.keep = 0.6f;
+    set.ticks = 0.25f;
+    set.busy = 0.35f;
+    set.rain = 0.0f;
+    set.pulse = 0.35f;
     set.morph = 20.0f;
     set.tempo = 90.0f;
     set.seed = 7840u;
@@ -116,9 +140,11 @@ static int in_range(float v, float lo, float hi) { return v >= lo && v <= hi; } 
 static int settings_ok(void)
 {
     return set.magic == SET_MAGIC && in_range(set.filter, -1, 1) && in_range(set.reverb, 0, 1) &&
-           in_range(set.evolve, 0, 1) && in_range(set.speed, 0.25f, 4) && in_range(set.decay, 4, 30) &&
-           in_range(set.delay, 0, 1) && in_range(set.pulse, 0, 1) && in_range(set.swell, 0.5f, 30) &&
-           in_range(set.ticks, 0, 1) && in_range(set.drone_lvl, 0, 1.5f) && in_range(set.color, 0, 1) &&
+           in_range(set.evolve, 0, 1) && in_range(set.tape, 0, 1) && in_range(set.decay, 4, 30) &&
+           in_range(set.delay, 0, 1) && in_range(set.glitch, 0, 1) && in_range(set.swell, 0.5f, 30) &&
+           in_range(set.speed, 0.25f, 4) && in_range(set.drone_lvl, 0, 1.5f) && in_range(set.color, 0, 1) &&
+           in_range(set.ticks, 0, 1) && in_range(set.busy, 0, 1) && in_range(set.rain, 0, 1) &&
+           in_range(set.pulse, 0, 1) &&
            in_range(set.strength, 0, 1) && in_range(set.structure, 0, 1) && in_range(set.timbre, 0, 2) &&
            in_range(set.keep, 0, 0.95f) && in_range(set.morph, 2, 120) && in_range(set.tempo, 40, 200) &&
            set.octave >= -2 && set.octave <= 2 && set.drone < TB_DRONE_NONE && set.div < TB_NDIVS &&
@@ -145,7 +171,9 @@ static void push_macros(void)
     tb_set_pump(0.0f, set.tempo, 0, 0.6f);   /* (no pump: the tempo for the pulse and the echo) */
     tb_set_delay(set.delay, FEEDBACK, set.div);
     tb_set_pulse(set.pulse);
-    tb_set_ticks(set.ticks);
+    tb_set_ticks(set.ticks, set.busy, set.glitch);
+    tb_set_rain(set.rain);
+    tb_set_tape(set.tape);
 }
 
 int tomba_ble_off(void) { return set.ble_off; }
@@ -161,17 +189,37 @@ static void keep_device(uint8_t off, const char *dev)   /* a saved Bluetooth dev
 
 void app_init(void)
 {
-    static union { settings_t s; settings4_t f; settings3_t o; } u;
+    static union { settings_t s; settings6_t x; settings4_t f; settings3_t o; } u;
     int got = plat_store_load(OBJ_SETTINGS, &u, sizeof u);
     if (got == (int)sizeof set && u.s.magic == SET_MAGIC) {
         set = u.s;
-    } else if (got == (int)sizeof set && u.s.magic == SET_MAGIC_TMB5) {   /* TMB5: the same, FADE's place TICKS' */
-        set = u.s;
-        set.magic = SET_MAGIC;
-        set.ticks = 0.35f;
     } else {
         settings_defaults();
-        if (got == (int)sizeof(settings4_t) && u.f.magic == SET_MAGIC_TMB4) {   /* TMB4: what still means the same */
+        if (got == (int)sizeof(settings6_t) && (u.x.magic == SET_MAGIC_TMB6 || u.x.magic == SET_MAGIC_TMB5)) {
+            set.filter = u.x.filter;         /* TMB6, TMB5: all of it but TICKS (its level means less now) */
+            set.reverb = u.x.reverb;
+            set.evolve = u.x.evolve;
+            set.speed = u.x.speed;
+            set.decay = u.x.decay;
+            set.delay = u.x.delay;
+            set.pulse = u.x.pulse;
+            set.swell = u.x.swell;
+            set.drone_lvl = u.x.drone_lvl;
+            set.color = u.x.color;
+            set.strength = u.x.strength;
+            set.structure = u.x.structure;
+            set.timbre = u.x.timbre;
+            set.keep = u.x.keep;
+            set.morph = u.x.morph;
+            set.tempo = u.x.tempo;
+            set.seed = u.x.seed;
+            set.octave = u.x.octave;
+            set.drone = u.x.drone;
+            set.div = u.x.div;
+            keep_device(u.x.ble_off, u.x.dev);
+            if (!settings_ok())
+                settings_defaults();
+        } else if (got == (int)sizeof(settings4_t) && u.f.magic == SET_MAGIC_TMB4) {   /* TMB4: what still means the same */
             keep_device(u.f.ble_off, u.f.dev);
             set.seed = u.f.seed % 10000u;
             if (u.f.octave >= -2 && u.f.octave <= 2)
@@ -356,7 +404,7 @@ static struct {
     uint32_t zoom_until;                     /* the screen is the zoom until then (0: not) */
     int32_t zoom_k;                          /* the setting it shows, -1 the message */
     uint32_t keys, btn;
-    uint8_t page;                            /* 0 the four; FX, ENV or LFO held: 1, 2, 3 */
+    uint8_t page;                            /* 0 the four; FX, ENV, LFO or ARP held: 1, 2, 3, 4 */
     uint8_t params_dirty, had_drone, speaker, was_zoom;
     int16_t last_drone;                      /* the drone's note the screen last knew */
     uint32_t frame_n, params_at;
@@ -419,16 +467,19 @@ static void speak(void)                      /* a screen reader that has just st
     ann_tick(plat_ms());
 }
 
-enum { K_FILTER, K_REVERB, K_EVOLVE, K_SPEED, K_DECAY, K_DELAY, K_TIME, K_PULSE, K_SWELL, K_TICKS, K_DRONE, K_COLOR,
-       K_CLOUD, K_STRUCTURE, K_TIMBRE, K_MEMORY, K_MORPH, K_TEMPO, K_ALL };
-static const char *const KNOB_NAME[K_ALL] = {"FILTER", "REVERB", "EVOLVE", "SPEED",
-                                             "DECAY", "DELAY", "TIME", "PULSE",
-                                             "SWELL", "TICKS", "DRONE", "COLOR",
+enum { K_FILTER, K_REVERB, K_EVOLVE, K_TAPE, K_DECAY, K_DELAY, K_TIME, K_GLITCH, K_SWELL, K_SPEED, K_DRONE, K_COLOR,
+       K_CLOUD, K_STRUCTURE, K_TIMBRE, K_MEMORY, K_TICKS, K_BUSY, K_RAIN, K_PULSE, K_MORPH, K_TEMPO, K_ALL };
+#define NPAGES 5                             /* the four, FX, ENV, LFO, ARP: K_MORPH is the first after them */
+static const char *const KNOB_NAME[K_ALL] = {"FILTER", "REVERB", "EVOLVE", "TAPE",
+                                             "DECAY", "DELAY", "TIME", "GLITCH",
+                                             "SWELL", "SPEED", "DRONE", "COLOR",
                                              "CLOUD", "STRUCTURE", "TIMBRE", "MEMORY",
+                                             "TICKS", "BUSY", "RAIN", "PULSE",
                                              "MORPH", "TEMPO"};
 static const char *const KNOB_WHERE[K_ALL] = {"K1", "K2", "K3", "K4", "FX + K1", "FX + K2", "FX + K3", "FX + K4",
                                               "ENV + K1", "ENV + K2", "ENV + K3", "ENV + K4",
-                                              "LFO + K1", "LFO + K2", "LFO + K3", "LFO + K4", "SELECT", "ALGO"};
+                                              "LFO + K1", "LFO + K2", "LFO + K3", "LFO + K4",
+                                              "ARP + K1", "ARP + K2", "ARP + K3", "ARP + K4", "SELECT", "ALGO"};
 
 static void off_or_pct(float v, char *b)
 {
@@ -459,8 +510,12 @@ static void knob_value(int32_t k, char *b)
     case K_FILTER: filter_text(b); break;
     case K_REVERB: off_or_pct(set.reverb, b); break;
     case K_EVOLVE: off_or_pct(set.evolve, b); break;
+    case K_TAPE: off_or_pct(set.tape, b); break;
     case K_SPEED: speed_text(set.speed, b); break;
     case K_DECAY: sec_text(set.decay, b); break;
+    case K_GLITCH: off_or_pct(set.glitch, b); break;
+    case K_BUSY: pct_text(set.busy, b); break;
+    case K_RAIN: off_or_pct(set.rain, b); break;
     case K_DELAY: off_or_pct(set.delay, b); break;
     case K_TIME: text_cat(b, DIV_NAME[set.div]); break;
     case K_PULSE: off_or_pct(set.pulse, b); break;
@@ -496,8 +551,12 @@ static float knob_norm(int32_t k)            /* where its bar reaches, 0..1 (the
     case K_FILTER: v = 0.5f + 0.5f * set.filter; break;
     case K_REVERB: v = set.reverb; break;
     case K_EVOLVE: v = set.evolve; break;
+    case K_TAPE: v = set.tape; break;
     case K_SPEED: v = 0.5f + 0.25f * lg2(set.speed); break;
     case K_DECAY: v = (set.decay - 4.0f) / 26.0f; break;
+    case K_GLITCH: v = set.glitch; break;
+    case K_BUSY: v = set.busy; break;
+    case K_RAIN: v = set.rain; break;
     case K_DELAY: v = set.delay; break;
     case K_TIME: v = (float)(TB_NDIVS - 1 - set.div) / (float)(TB_NDIVS - 1); break;   /* longer: further */
     case K_PULSE: v = set.pulse; break;
@@ -548,8 +607,12 @@ static void knob_turn(int32_t k, int32_t e)
     }
     case K_REVERB: set.reverb = stepf(set.reverb, e, 0.01f, 0, 1); break;
     case K_EVOLVE: set.evolve = stepf(set.evolve, e, 0.02f, 0, 1); break;
+    case K_TAPE: set.tape = stepf(set.tape, e, 0.02f, 0, 1); break;
     case K_SPEED: set.speed = stepx(set.speed, e, EIGHTH_OCT, 0.25f, 4); break;
     case K_DECAY: set.decay = stepf(set.decay, e, 0.5f, 4, 30); break;
+    case K_GLITCH: set.glitch = stepf(set.glitch, e, 0.02f, 0, 1); break;
+    case K_BUSY: set.busy = stepf(set.busy, e, 0.02f, 0, 1); break;
+    case K_RAIN: set.rain = stepf(set.rain, e, 0.02f, 0, 1); break;
     case K_DELAY: set.delay = stepf(set.delay, e, 0.02f, 0, 1); break;
     case K_TIME: set.div = (uint8_t)clamp((int32_t)set.div + (e > 0 ? -1 : 1), 0, TB_NDIVS - 1); break;   /* right: longer */
     case K_PULSE: set.pulse = stepf(set.pulse, e, 0.02f, 0, 1); break;
@@ -707,7 +770,8 @@ static void input(void)
     uint8_t speaker;
     touch_poll();
     keys = touch_keys();
-    ui.page = (uint8_t)((btn >> B_FX) & 1u ? 1 : (btn >> B_ENV) & 1u ? 2 : (btn >> B_LFO) & 1u ? 3 : 0);
+    ui.page = (uint8_t)((btn >> B_FX) & 1u ? 1 : (btn >> B_ENV) & 1u ? 2 : (btn >> B_LFO) & 1u ? 3 :
+                        (btn >> B_ARP) & 1u ? 4 : 0);
     for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
         uint32_t bit = 1u << k;
         uint32_t note = (uint32_t)(first + (int32_t)k);
@@ -852,7 +916,7 @@ static void input(void)
     ui.btn = btn;
     plat_glow(1);
     plat_leds((tb_playing() ? 1u << B_PLAY : 0u) | (tb_frozen() ? 1u << B_REC : 0u) |
-              (set_dirty ? 1u << B_SAVE : 0u) | (btn & (1u << B_FX | 1u << B_ENV | 1u << B_LFO)) |
+              (set_dirty ? 1u << B_SAVE : 0u) | (btn & (1u << B_FX | 1u << B_ENV | 1u << B_LFO | 1u << B_ARP)) |
               (ui.dev_page || btdev_ready() ? 1u << B_GLO : 0u),
               keys | tb_lit(first, NKEYS));  /* the drone's key stays lit */
 }
@@ -892,7 +956,8 @@ void app_input_only(void) { input(); }
 #define C_ICE RGB(150, 200, 236)
 #define C_GHOST RGB(34, 28, 24)              /* the big dots' unlit cells */
 
-static const uint16_t PAGE_HUE[4] = {RGB(236, 206, 150), RGB(240, 160, 80), RGB(226, 120, 96), RGB(144, 184, 124)};
+static const uint16_t PAGE_HUE[NPAGES] = {RGB(236, 206, 150), RGB(240, 160, 80), RGB(226, 120, 96), RGB(144, 184, 124),
+                                          RGB(128, 168, 208)};   /* ARP: rain's slate blue */
 
 static uint16_t mix565(int32_t r0, int32_t g0, int32_t b0, int32_t r1, int32_t g1, int32_t b1, int32_t t)   /* t 0..256 */
 {
@@ -1305,7 +1370,7 @@ static void draw_foot(void)                  /* the page's four: name, value, a 
 static void draw_zoom(void)
 {
     int32_t k = ui.zoom_k, sy, cells, pitch, wv;
-    uint16_t hue = k >= 0 && k < 16 ? PAGE_HUE[k / 4] : k >= 16 ? C_BONE : C_AMBER;
+    uint16_t hue = k >= 0 && k < K_MORPH ? PAGE_HUE[k / 4] : k >= K_MORPH ? C_BONE : C_AMBER;
     const char *title = k >= 0 ? KNOB_NAME[k] : ui.msg[0];
     char v[24];
     const felucca_font_t *tf;
@@ -1480,6 +1545,14 @@ int app_expect(const char *what, int *got)
         *got = (int)(set.swell * 10.0f + 0.5f);
     else if (!strcmp(what, "ticks_pct"))
         *got = (int)(set.ticks * 100.0f + 0.5f);
+    else if (!strcmp(what, "busy_pct"))
+        *got = (int)(set.busy * 100.0f + 0.5f);
+    else if (!strcmp(what, "rain_pct"))
+        *got = (int)(set.rain * 100.0f + 0.5f);
+    else if (!strcmp(what, "tape_pct"))
+        *got = (int)(set.tape * 100.0f + 0.5f);
+    else if (!strcmp(what, "glitch_pct"))
+        *got = (int)(set.glitch * 100.0f + 0.5f);
     else if (!strcmp(what, "drone_pct"))
         *got = (int)(set.drone_lvl * 100.0f + 0.5f);
     else if (!strcmp(what, "color_pct"))

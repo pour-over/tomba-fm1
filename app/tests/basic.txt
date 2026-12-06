@@ -8,11 +8,15 @@ expect drone_note -1
 expect voices 0
 expect reverb_pct 25
 expect evolve_pct 50
+expect tape_pct 0
 expect speed_x10 10
 expect decay 14
 expect delay_pct 50
+expect glitch_pct 40
 expect pulse_pct 35
-expect ticks_pct 35
+expect ticks_pct 25
+expect busy_pct 35
+expect rain_pct 0
 expect filter_pct -22
 expect morph 20
 expect tempo 90
@@ -69,7 +73,7 @@ expect filter_pct 0
 turn K1 -30
 wait 30
 expect filter_pct -60
-# K2 REVERB down to nothing and up; K3 EVOLVE; K4 SPEED twice as fast
+# K2 REVERB down to nothing and up; K3 EVOLVE; K4 TAPE
 turn K2 -30
 wait 30
 expect reverb_pct 0
@@ -83,17 +87,18 @@ expect zoom 2
 shot zoom_evolve.png
 turn K4 8
 wait 30
-expect speed_x10 20
-shot zoom_speed.png
+expect tape_pct 16
+expect zoom 3
+shot zoom_tape.png
 # the zoom gives the screen back after a moment
 wait 2000
 expect zoom -2
-# FX held: DECAY, DELAY, TIME (right: longer, 1/4), PULSE
+# FX held: DECAY, DELAY, TIME (right: longer, 1/4), GLITCH
 press FX
 turn K1 4
 turn K2 -5
 turn K3 1
-turn K4 5
+turn K4 -10
 wait 2000
 shot fx_page.png
 release FX
@@ -101,17 +106,30 @@ expect decay 16
 expect delay_pct 40
 expect div 0
 expect delay_ms 667
-expect pulse_pct 45
-# ENV held: SWELL, TICKS, COLOR; LFO held: CLOUD
+expect glitch_pct 20
+# ENV held: SWELL, SPEED (twice as fast), COLOR; LFO held: CLOUD
 press ENV
 turn K1 8
-turn K2 -8
+turn K2 8
 turn K4 10
 wait 30
 release ENV
 expect swell_ds 80
-expect ticks_pct 19
+expect speed_x10 20
 expect color_pct 50
+# ARP held: TICKS, BUSY, RAIN, PULSE
+press ARP
+turn K1 -3
+turn K2 10
+turn K3 15
+turn K4 5
+wait 2000
+shot arp_page.png
+release ARP
+expect ticks_pct 19
+expect busy_pct 55
+expect rain_pct 30
+expect pulse_pct 45
 press LFO
 turn K1 -2
 wait 30
@@ -121,7 +139,7 @@ expect cloud_pct 87
 turn SELECT -8
 wait 30
 expect morph 10
-expect zoom 16
+expect zoom 20
 shot zoom_morph.png
 turn ALGO 20
 wait 30
@@ -439,6 +457,10 @@ expect speed_x10 20
 expect reverb_pct 30
 expect swell_ds 80
 expect ticks_pct 19
+expect busy_pct 55
+expect rain_pct 30
+expect tape_pct 16
+expect glitch_pct 20
 expect color_pct 50
 expect cloud_pct 87
 expect morph 10
