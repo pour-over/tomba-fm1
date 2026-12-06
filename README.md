@@ -40,26 +40,33 @@ drone ─┬──────────────────────�
 linear ⊕ cloud (CLOUD) ─┬─► dry ──────────────────────────────────────────────────────┐
                         └─► HPF 300 Hz (24 dB/oct) ─► VAULT (8-line FDN, RT60 14 s) ×REVERB ┤
   compressor (+7 dB makeup) ─► ping-pong DELAY (L at T, R at 2T; LP 4.5 kHz, HP 150 Hz in the loop)
-  ⊕ PULSE (sine kick, LP 110 Hz) ─► FILTER (LP .. OPEN .. HP) ─► speaker HPF 200 Hz (nothing in the jack only)
+  ⊕ TICKS (dry; their rolls and fills also into the DELAY) ⊕ PULSE (sine kick, LP 110 Hz) ─► FILTER (LP .. OPEN .. HP) ─► speaker HPF 200 Hz (nothing in the jack only)
   ─► limiter (1.5 ms lookahead; −5 dBFS headphones, −6 dBFS speaker) ─► out
 ```
 
 The engine runs at 22.05 kHz and is upsampled to 44.1 kHz at the output. The pulse fades in and out with the drone
 and stops while paused or frozen. With nothing in the headphone jack (`plat_headphones()`), the output gets a 200 Hz
 highpass so the built-in speaker doesn't choke on bass; it crossfades in and out over 50 ms when you plug in or out.
-USB audio out also gets that highpass when nothing is in the jack.
+While a computer records the FM-1 over USB the highpass is off: `usb_audio_channels = 4` makes `plat_usb_ch()`
+answer only then (channels 3 and 4 stay silent). The browser emulator never has it.
+
+TICKS is a glitchy hi-hat of digital ticks: six hat patterns, each with its own swing, ghost notes and levels varied
+every bar, four-bar phrases whose last beat is a fill (rolls that speed up, triplets, stutters, a buzz, rising in
+pitch and level), half-bar fills now and then on the eighth, rolls into the downbeat and on single hits. EVOLVE
+moves it to another groove at a phrase's start. Each hit is 0.4–4 ms of noise held 1–3 samples or a square burst at
+FS/4, /6 or /8, through a one-pole highpass. The groove is dry; the rolls and fills also go into the delay line.
 
 ## Panel
 
 | Control | Does |
 | --- | --- |
-| Keys | Every key is the key. The first starts the drone (paused or frozen, it plays). Another key morphs the drone to it over MORPH. The drone's own key lets it go (over FADE); the next key starts a new one (over SWELL). The drone's key stays lit. F3–G5, OCT−/OCT+ ±2 octaves. |
+| Keys | Every key is the key. The first starts the drone (paused or frozen, it plays). Another key morphs the drone to it over MORPH. The drone's own key lets it go (over 1.5 × SWELL); the next key starts a new one (over SWELL). The drone's key stays lit. F3–G5, OCT−/OCT+ ±2 octaves. |
 | K1 | FILTER: LP 3.0K at power-on. Left closes the lowpass toward 60 Hz; right opens it, stops at OPEN, then becomes a highpass rising to 1.2 kHz. |
 | K2 | REVERB wet 25 % (0 = OFF) |
 | K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
 | K4 | SPEED 1.0X (0.25–4): how fast EVOLVE moves |
 | FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · PULSE 35 % (0 = OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
-| ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30) · FADE 6 s (a drone let go, 0.5–40) · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
+| ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30; letting go takes 1.5 × it) · TICKS 35 % (0 off) · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
 | LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
 | SELECT | MORPH 20 s (2–120): how long a new key takes |
 | ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO page it picks a Bluetooth device. |
@@ -124,7 +131,7 @@ cc -O2 -ffp-contract=off -std=c99 -Wall -Wno-unused-function -DTB_STANDALONE -Ia
 ```
 
 A single scenario: add its name (morph, evolve, startover, drone, oneshot, drop, pulse, delay, vault, speaker, levels,
-filter, clock, pump, stress, long, tour; cpu_idle, cpu_boot and cpu_stress under `/usr/bin/time -l`).
+filter, clock, pump, stress, long, tour, tone, ticks, tickgrid; cpu_idle, cpu_boot and cpu_stress under `/usr/bin/time -l`).
 
 ## Building
 

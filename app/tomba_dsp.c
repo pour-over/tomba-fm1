@@ -1213,13 +1213,13 @@ static inline float dl_read(float d)
     b = (float)dl_buf[i0 + 1 >= (int32_t)DL_N ? 0 : i0 + 1];
     return (a + (b - a) * fr) * (1.0f / 32767.0f);
 }
-static inline void delay_tick(float *l, float *r)
+static inline void delay_tick(float *l, float *r, float send)   /* send: into the line only (the TICKS' throws) */
 {
     float a = dl_read(dl_t), b = dl_read(2.0f * dl_t), in;
     dl_lp += (b - dl_lp) * DL_LP_K;
     dl_hpy = DL_HP_K * (dl_hpy + dl_lp - dl_hpx) + 1e-18f;
     dl_hpx = dl_lp;
-    in = clampf(0.5f * (*l + *r) + dl_fb * dl_hpy, -1.0f, 1.0f);
+    in = clampf(0.5f * (*l + *r) + send + dl_fb * dl_hpy, -1.0f, 1.0f);
     dl_buf[dl_w] = (int16_t)(in * 32767.0f);
     if (++dl_w >= DL_N)
         dl_w = 0;
@@ -1256,6 +1256,182 @@ static inline float kick_tick(void)
         kick_amp *= k_kdec;
     }
     return bq_run(&kick_lp, 0, k) * kick_lvl * KICK_GAIN;
+}
+
+/* the TICKS: a glitchy hi-hat made of digital ticks, the kind the echo once threw back by accident. A groove from
+ * a few hat patterns, each with its own swing; every bar its ghost notes and levels come out a little different, and
+ * at a phrase's start EVOLVE may move it to another groove. Phrases are four bars: the fourth ends in a fill (a beat
+ * of rolls that speed up, triplets, stutters or a buzz, rising), every eighth sometimes in half a bar of it, and any
+ * bar may roll into the downbeat. Hits roll now and then, too. The groove stays dry; the rolls and fills are thrown
+ * into the echo. Each hit is a millisecond or a few of noise held a sample or three (grit), or a short burst of a
+ * square high up. TICKS sets how loud and how busy (the ghost notes, the rolls). While a drone sounds and plays */
+#define TK_STEPS 16
+#define TK_NPAT 6
+#define TK_NFILL 6
+#define TK_GAIN 0.42f                        /* TICKS 100 %, an accent: peaks near -8 dBFS */
+#define TK_THROW 1.2f                        /* a roll's or a fill's level into the echo */
+#define TK_Q 8
+static const uint8_t TK_PAT[TK_NPAT][TK_STEPS] = {   /* 0 rest, 1 ghost, 2 hit, 3 accent */
+    {0, 1, 3, 1, 0, 1, 3, 1, 0, 1, 3, 1, 0, 1, 3, 2},   /* off-beats */
+    {1, 1, 3, 1, 2, 1, 3, 1, 1, 1, 3, 1, 2, 1, 3, 1},   /* eighths, ghosts between */
+    {0, 0, 3, 1, 0, 2, 0, 3, 0, 0, 3, 1, 0, 2, 1, 3},   /* skippy */
+    {2, 1, 2, 1, 3, 1, 2, 1, 2, 1, 2, 1, 3, 1, 2, 2},   /* running sixteenths */
+    {0, 0, 3, 0, 0, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0},   /* sparse, dub */
+    {0, 1, 3, 0, 1, 0, 3, 1, 0, 1, 3, 0, 1, 3, 0, 2}};  /* broken */
+static const float TK_SWING[TK_NPAT] = {0.10f, 0.16f, 0.22f, 0.06f, 0.18f, 0.12f};   /* the odd 16ths late, of a 16th */
+static const uint8_t TK_FILL[TK_NFILL][4] = {        /* hits in each 16th of a fill's beat (0: a rest) */
+    {2, 2, 4, 4}, {3, 3, 3, 3}, {1, 2, 0, 4}, {4, 0, 4, 0}, {0, 3, 0, 6}, {2, 3, 4, 6}};
+static float tk_lvl = 0.35f;
+static uint8_t tk_pat, tk_fill, tk_from = TK_STEPS;   /* the groove; this bar's fill and the step it starts on */
+static int8_t tk_last = -1;                  /* the step the beat was last on */
+static uint32_t tk_bar;
+static struct { int32_t at; float amp, send, inc; } tk_q[TK_Q];   /* hits to come: samples away; inc 0: noise */
+static uint32_t tk_qn;
+static int32_t tk_left, tk_hold_n, tk_hold_k;      /* the hit sounding: samples left; the noise's hold */
+static float tk_amp, tk_dec, tk_val, tk_pan, tk_ph, tk_inc, tk_hx, tk_hy, tk_send;
+static uint32_t tk_hits, tk_throws;          /* (counted, for tools/render.c) */
+static void tk_put(int32_t at, float amp, float send, float inc)
+{
+    if (tk_qn < TK_Q) {
+        tk_q[tk_qn].at = at;
+        tk_q[tk_qn].amp = amp;
+        tk_q[tk_qn].send = send;
+        tk_q[tk_qn].inc = inc;
+        tk_qn++;
+    }
+}
+static void tk_hit(float a, float send, float inc)
+{
+    tk_amp = a;
+    tk_send = send;
+    tk_inc = inc;
+    if (inc > 0.0f) {                        /* a square: 0.5 - 2.5 ms */
+        tk_ph = 0.0f;
+        tk_left = 11 + (int32_t)(wrnd() * 44.0f);
+    } else {                                 /* noise held 1..3 samples: 0.4 - 4 ms */
+        tk_hold_n = 1 + (int32_t)(wrnd() * 2.99f);
+        tk_hold_k = 0;
+        tk_left = 9 + (int32_t)(wrnd() * 80.0f);
+    }
+    tk_dec = exp2_(-10.0f / (float)tk_left);   /* down 60 dB over its length */
+    tk_pan = (wrnd() - 0.5f) * 1.2f;
+    tk_hits++;
+    tk_throws += send > 0.0f;
+}
+static float tk_sq_inc(void)                 /* a groove hit's square, now and then: FS/4, /6 or /8 (5.5, 3.7, 2.8 kHz) */
+{
+    float r = wrnd();
+    return r > 0.2f ? 0.0f : r < 0.08f ? 0.25f : r < 0.14f ? 1.0f / 6.0f : 0.125f;
+}
+static void tk_new_bar(void)
+{
+    uint32_t b = ++tk_bar;
+    float r = wrnd();
+    if ((b & 3u) == 1u && b > 1u && wrnd() < 0.2f + 0.6f * evolve)   /* a new phrase: maybe a new groove */
+        tk_pat = (uint8_t)((tk_pat + 1u + (uint32_t)(wrnd() * (float)(TK_NPAT - 1) * 0.999f)) % TK_NPAT);
+    tk_fill = (uint8_t)(wrnd() * (float)TK_NFILL * 0.999f);
+    if ((b & 7u) == 0u && r < 0.25f + 0.5f * evolve)
+        tk_from = 8;                         /* the eighth bar: half a bar of fill */
+    else if ((b & 3u) == 0u)
+        tk_from = 12;                        /* the phrase's last beat */
+    else if (r < 0.12f + 0.3f * tk_lvl)
+        tk_from = 15;                        /* a roll into the downbeat */
+    else
+        tk_from = TK_STEPS;
+}
+static void ticks_block(void)                /* each control block: a new step? */
+{
+    int s = (int)((beats & 3u) << 2) + (int)(beat_pos * 4.0f), v, n, j;
+    float six, base, a;
+    if (s > TK_STEPS - 1)
+        s = TK_STEPS - 1;
+    if (s == tk_last)
+        return;
+    tk_last = (int8_t)s;
+    if (s == 0)
+        tk_new_bar();
+    if (tk_lvl <= 0.0f || kick_gate < 0.01f || !playing || frozen)
+        return;
+    six = 60.0f / tb_tempo() * FS * 0.25f;   /* a 16th, in samples */
+    base = TK_GAIN * (0.35f + 0.65f * tk_lvl) * kick_gate;
+    if (s >= tk_from) {                      /* the fill: its own hits, rising, into the echo */
+        int len = TK_STEPS - tk_from, i = (s - tk_from) * 4 / len;
+        n = tk_from == 15 ? 3 + (int)(wrnd() * 1.99f) : TK_FILL[tk_fill][i];
+        for (j = 0; j < n; j++) {
+            float f = ((float)(s - tk_from) + (float)j / (float)n) / (float)len;   /* 0..1 through the fill */
+            float inc = wrnd() < 0.55f ? 0.1f + 0.15f * f : 0.0f;                 /* the squares rise */
+            tk_put((int32_t)((float)j * six / (float)n), base * (0.45f + 0.55f * f) * (0.85f + 0.3f * wrnd()),
+                   TK_THROW, inc);
+        }
+        return;
+    }
+    v = TK_PAT[tk_pat][s];
+    if (!v)
+        return;
+    if (wrnd() >= (v == 3 ? 0.97f : v == 2 ? 0.5f + 0.5f * tk_lvl : 0.15f + 0.75f * tk_lvl))
+        return;                              /* this bar it rests (ghosts most often) */
+    a = base * (v == 3 ? 1.0f : v == 2 ? 0.65f : 0.35f) * (0.88f + 0.24f * wrnd());
+    {
+        int32_t at = (s & 1) ? (int32_t)(TK_SWING[tk_pat] * six) : 0;
+        if (wrnd() < 0.1f + 0.3f * tk_lvl) {  /* a roll: the 16th split in two, three or four, into the echo */
+            n = 2 + (int)(wrnd() * 2.99f);
+            for (j = 0; j < n; j++)
+                tk_put(at + (int32_t)((float)j * (six - (float)at) / (float)n), a * (1.0f - 0.12f * (float)j),
+                       TK_THROW, wrnd() < 0.4f ? 0.125f + 0.06f * (float)j : 0.0f);
+        } else {
+            tk_put(at + (int32_t)(wrnd() * 22.0f), a, 0.0f, tk_sq_inc());   /* (up to a millisecond late) */
+        }
+    }
+}
+/* one sample: the dry hit added to l, r; what goes into the echo to *send */
+static inline void ticks_tick(float *l, float *r, float *send)
+{
+    float x = 0.0f, y;
+    uint32_t i;
+    for (i = 0; i < tk_qn;) {
+        if (--tk_q[i].at <= 0) {
+            tk_hit(tk_q[i].amp, tk_q[i].send, tk_q[i].inc);
+            tk_q[i] = tk_q[--tk_qn];
+        } else {
+            i++;
+        }
+    }
+    if (tk_left > 0) {
+        if (tk_inc > 0.0f) {
+            tk_ph += tk_inc;
+            if (tk_ph >= 1.0f)
+                tk_ph -= 1.0f;
+            x = tk_ph < 0.5f ? 1.0f : -1.0f;
+        } else {
+            if (--tk_hold_k <= 0) {
+                tk_val = 2.0f * wrnd() - 1.0f;
+                tk_hold_k = tk_hold_n;
+            }
+            x = tk_val;
+        }
+        x *= tk_amp;
+        tk_amp *= tk_dec;
+        tk_left--;
+    } else if (fabs_(tk_hy) < 1e-6f) {
+        *send = 0.0f;
+        return;
+    }
+    y = 0.5f * (tk_hy + x - tk_hx);          /* a one-pole highpass near 2.5 kHz: a tick, no thump */
+    tk_hx = x;
+    tk_hy = y;
+    *l += y * (1.0f - tk_pan);
+    *r += y * (1.0f + tk_pan);
+    *send = y * tk_send;
+}
+static void ticks_reset(void)
+{
+    tk_left = 0;
+    tk_qn = 0;
+    tk_hx = tk_hy = tk_amp = tk_send = 0.0f;
+    tk_last = -1;
+    tk_bar = 0;
+    tk_from = TK_STEPS;
+    tk_pat = (uint8_t)(wrnd() * (float)TK_NPAT * 0.999f);
 }
 
 /* the vault's input: nothing under 300 Hz goes in (two biquads, a 4th-order Butterworth) */
@@ -1322,6 +1498,7 @@ static void control_block(void)
             voice_block(&vo[i]);
     vault_block();
     pump_block();
+    ticks_block();
     filter_block();
     delay_block();
     kick_gate += ((drone_note >= 0 ? 1.0f : 0.0f) - kick_gate) * k_kgate;
@@ -1453,8 +1630,15 @@ static void engine_tick(float *ol, float *orr)
     lim_g += lim_dg;
     ml *= lim_g;
     mr *= lim_g;
-    /* the DELAY on everything; the PULSE under it, dry (no echo, no room); the FILTER on all of it */
-    delay_tick(&ml, &mr);
+    /* the DELAY on everything, the TICKS' throws into it, the TICKS dry after it; the PULSE under it, dry (no
+     * echo, no room); the FILTER on all of it */
+    {
+        float tl = 0.0f, tr = 0.0f, ts;
+        ticks_tick(&tl, &tr, &ts);
+        delay_tick(&ml, &mr, ts);
+        ml += tl;
+        mr += tr;
+    }
     {
         float k = kick_tick();
         ml = filter_run(0, ml + k);
@@ -1530,6 +1714,7 @@ void tb_init(uint32_t seed)
     k_lmr = pole(0.2f, 1.0f);
     k_lme = pole(0.05f, 1.0f);
     kick_gate = kick_amp = kick_penv = kick_ph = kick_atk = 0.0f;
+    ticks_reset();
     beats = 0;
     beat_pos = 0.0f;
     k_kpitch = exp2_(-1.4426950f / (0.035f * FS));
@@ -1682,6 +1867,7 @@ void tb_set_delay(float mix, float feedback, int div)
 }
 float tb_delay_ms(void) { return delay_target() * (1000.0f / FS); }
 void tb_set_pulse(float level) { kick_lvl = clampf(level, 0.0f, 1.0f); }
+void tb_set_ticks(float level) { tk_lvl = clampf(level, 0.0f, 1.0f); }
 uint32_t tb_beats(void) { return beats; }
 void tb_set_speaker(int on) { spk_to = on ? 1.0f : 0.0f; }
 void tb_reseed(uint32_t seed) { rng_a = seed; }
@@ -1694,6 +1880,8 @@ void tb_panic(void)
     uint32_t i;
     muted = 1;
     kick_amp = 0.0f;
+    tk_left = 0;
+    tk_qn = 0;
     for (i = 0; i < NV; i++)
         vo[i].on = 0;
     for (i = 0; i < NG; i++)

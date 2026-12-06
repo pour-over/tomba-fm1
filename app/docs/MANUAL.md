@@ -45,6 +45,9 @@ TOMBA-1 is silent when you switch it on.
 - **Press the drone's own key.** The drone lets go and fades out. The next key starts a new one.
 - **Turn EVOLVE (K3).** At 0 the drone holds still. Turned up, every part drifts, and over a few minutes parts are
   traded for other tones of the chord. **SPEED (K4)** makes all of that slower or faster.
+- **Turn TICKS (ENV + K2).** A glitchy hi-hat made of digital ticks plays while the drone sounds. It grooves, with a
+  little swing, and every fourth bar ends in a fill. The rolls and fills are thrown into the echo; the groove stays
+  dry. Turned up, it gets louder and busier. EVOLVE moves it to another groove now and then.
 - **Press EDIT** to start over. The drone, the memory and the pulse stop and the room rings out. If you are paused,
   it clears at once, so PLAY finds silence.
 
@@ -81,7 +84,7 @@ bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START O
 | K3 | EVOLVE: how far the parts drift and how often one is traded (50 %) |
 | K4 | SPEED: how fast EVOLVE moves, 0.25× to 4× |
 | FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · PULSE (the soft kick on every beat) |
-| ENV + K1..K4 | SWELL (how long a new drone takes to come in) · FADE (how long a drone takes to leave) · DRONE (its level) · COLOR (pure sines to brighter waves) |
+| ENV + K1..K4 | SWELL (how long a new drone takes to come in; it takes half as long again to leave) · TICKS (a glitchy hi-hat, 35 % at power-on) · DRONE (its level) · COLOR (pure sines to brighter waves) |
 | LFO + K1..K4 | CLOUD (grains read back from a seven-second memory of the drone) · STRUCTURE · TIMBRE · MEMORY (how much the memory keeps each lap) |
 | SELECT | MORPH: how long a key change takes, 2 to 120 seconds |
 | ALGO | TEMPO, 40–200 BPM, for the pulse and the echo. MIDI clock takes it over. |
@@ -111,7 +114,8 @@ itself is not kept: TOMBA-1 always starts silent.
 - The keys go out as notes over USB and Bluetooth.
 - Over USB the FM-1 is also an audio interface: the computer can record TOMBA-1.
 - With nothing in the headphone jack, the low end is rolled off below about 200 Hz so the built-in speaker stays
-  clean. Headphones and line out get the full range.
+  clean. Headphones and line out get the full range, and so does the computer while it records the FM-1 over USB.
+  The USB input has four channels: TOMBA-1 is on 1 and 2; 3 and 4 are silent.
 
 TOMBA-1 also tells a screen reader what is on its screen, through the
 [FM-1 Screen Reader](https://charlesvestal.github.io/fm1-reader/).

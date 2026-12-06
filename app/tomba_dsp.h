@@ -63,6 +63,10 @@ float tb_delay_ms(void);                     /* the echo's time now */
 /* the PULSE: a sine kick, 808-ish, low-passed to nothing above ~110 Hz, on every beat (4/4) while the drone sounds.
  * level 0..1 (0 off; 1 peaks near -8 dBFS) */
 void tb_set_pulse(float level);
+/* the TICKS: a glitchy hi-hat of digital ticks, while the drone sounds: grooves with swing, four-bar phrases ending in
+ * fills, rolls; the groove dry, the rolls and fills thrown into the echo. level 0..1 (0 off): louder and busier;
+ * EVOLVE moves it to another groove now and then */
+void tb_set_ticks(float level);
 uint32_t tb_beats(void);                     /* the pulse's beats so far (the screen flashes on each) */
 /* the built-in speaker (no headphones): nothing under ~200 Hz reaches it, a little less level; crossfaded */
 void tb_set_speaker(int on);

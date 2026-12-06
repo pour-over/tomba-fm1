@@ -65,6 +65,40 @@ static double env_ss;
 static int env_on;
 static double band_all, band_hi, band_lo;     /* the left channel's energy: all, above ~1 kHz, below ~200 Hz */
 static float hp_x, hp_y, lp_y;
+/* octave bands of the mono sum, 31.5 Hz .. 8 kHz: RBJ bandpasses (0 dB peak, an octave wide), at OUT_SR */
+#define NOCT 9
+static const float OCT_HZ[NOCT] = {31.5f, 63, 125, 250, 500, 1000, 2000, 4000, 8000};
+static double oct_e[NOCT], oct_all;
+static float oct_c[NOCT][5], oct_z[NOCT][4];
+static void oct_init(void)
+{
+    int b;
+    for (b = 0; b < NOCT; b++) {
+        double w = 2 * M_PI * OCT_HZ[b] / OUT_SR, al = sin(w) * sinh(log(2.0) / 2 * 1.0 * w / sin(w)), a0 = 1 + al;
+        oct_c[b][0] = (float)(al / a0); oct_c[b][1] = 0; oct_c[b][2] = (float)(-al / a0);
+        oct_c[b][3] = (float)(-2 * cos(w) / a0); oct_c[b][4] = (float)((1 - al) / a0);
+    }
+}
+static void oct_put(float x)
+{
+    int b;
+    oct_all += (double)x * x;
+    for (b = 0; b < NOCT; b++) {
+        float *c = oct_c[b], *z = oct_z[b];
+        float y = c[0] * x + c[1] * z[0] + c[2] * z[1] - c[3] * z[2] - c[4] * z[3];
+        z[1] = z[0]; z[0] = x; z[3] = z[2]; z[2] = y;
+        oct_e[b] += (double)y * y;
+    }
+}
+static void oct_reset(void) { memset(oct_e, 0, sizeof oct_e); oct_all = 0; }
+static void octaves(const char *what)
+{
+    int b;
+    printf("  %-34s", what);
+    for (b = 0; b < NOCT; b++)
+        printf(" %g:%+.1f", OCT_HZ[b] >= 1000 ? OCT_HZ[b] / 1000 : OCT_HZ[b], 10 * log10(oct_e[b] / (oct_all + 1e-30) + 1e-30));
+    printf("  (dB of the whole; k = kHz)\n");
+}
 static void run(wav_t *w, float sec, st_t *st)
 {
     uint32_t total = (uint32_t)(sec * OUT_SR), done = 0;
@@ -82,6 +116,8 @@ static void run(wav_t *w, float sec, st_t *st)
                 st->d2 = d;
             h2[i & 1] = h1[i & 1];
             h1[i & 1] = x;
+            if (i & 1)
+                oct_put(0.5f * (buf[i - 1] + x));
             if (!(i & 1)) {
                 hp_y = 0.8753f * (hp_y + x - hp_x);
                 hp_x = x;
@@ -261,6 +297,113 @@ int main(int argc, char **argv)
     wav_t w;
     st_t st = {0};
 #define DO(name) (!*only || !strcmp(only, name))
+
+    oct_init();
+    if (!strcmp(only, "tickgrid")) {            /* TICKS 35 and 100 %: hits, throws, fills, grooves; the timing */
+        static const float LV[2] = {0.35f, 1.0f};
+        int c;
+        for (c = 0; c < 2; c++) {
+            tb_macros_t a = {0.89f, 0.71f, 1.62f, 0.25f, 14.0f};
+            uint32_t f = 0, lastb, beat_f = 0, hits0, thr0, bar0, n_even = 0, fills = 0, pats = 0;
+            uint32_t lasth, lastbar;
+            int lastpat;
+            double worst = 0;
+            defaults(0);
+            tb_set(&a);
+            tb_set_keys(TB_KEYS_CENTER);
+            tb_set_morph(20.0f, 4.0f, 6.0f);
+            tb_set_evolve(0.5f);
+            tb_set_ticks(LV[c]);
+            tb_note_on(57, 0.8f);
+            lastb = tb_beats();
+            while (f < 22050u * 10u) {           /* (the swell in) */
+                float l, r;
+                engine_tick(&l, &r);
+                f++;
+            }
+            hits0 = tk_hits; thr0 = tk_throws; bar0 = tk_bar; lasth = tk_hits; lastbar = tk_bar; lastpat = tk_pat;
+            while (f < 22050u * 130u) {          /* two minutes */
+                float l, r;
+                engine_tick(&l, &r);
+                f++;
+                if (tb_beats() != lastb) { lastb = tb_beats(); beat_f = f; }
+                if (tk_bar != lastbar) { lastbar = tk_bar; fills += tk_from < TK_STEPS; pats += tk_pat != lastpat; lastpat = tk_pat; }
+                if (tk_hits != lasth) {
+                    lasth = tk_hits;
+                    if (tk_send <= 0.0f) {
+                        double six = 60.0 / tb_tempo() * 22050.0 / 4.0, pos = (double)(f - beat_f) / six;
+                        int st = (int)floor(pos + 0.5);
+                        double off = (pos - st) * six / 22.05;
+                        if (!(st & 1)) { n_even++; if (fabs(off) > fabs(worst)) worst = off; }
+                    }
+                }
+            }
+            printf("tickgrid TICKS %3d %%: %.1f hits a bar (%.1f thrown into the echo), %u fills in %u bars, %u groove "
+                   "changes; on-beat 16ths worst %+.2f ms off (%u)\n", (int)(LV[c] * 100),
+                   (double)(tk_hits - hits0) / (tk_bar - bar0), (double)(tk_throws - thr0) / (tk_bar - bar0),
+                   fills, tk_bar - bar0, pats, worst, n_even);
+        }
+        return 0;
+    }
+    if (!strcmp(only, "ticks")) {               /* TICKS at 0, 35 % and 100 %, the app's defaults, A3, line out */
+        static const float LV[3] = {0.0f, 0.35f, 1.0f};
+        int c;
+        printf("ticks: the app's defaults, A3, TICKS 0 / 35 / 100 %%; 15-45 s\n");
+        for (c = 0; c < 3; c++) {
+            tb_macros_t a = {0.89f, 0.71f, 1.62f, 0.25f, 14.0f};
+            char t[40];
+            defaults(0);
+            tb_set(&a);
+            tb_set_keys(TB_KEYS_CENTER);
+            tb_set_morph(20.0f, 4.0f, 6.0f);
+            tb_set_evolve(0.5f);
+            tb_set_evolve_speed(1.0f);
+            tb_set_delay(0.5f, 0.45f, TB_DIV_DOTTED8);
+            tb_set_pulse(0.35f);
+            tb_set_ticks(LV[c]);
+            tb_set_filter(FILTER0);
+            snprintf(t, sizeof t, "ticks_%d.wav", (int)(LV[c] * 100));
+            wav_open(&w, dir, t);
+            tb_note_on(57, 0.8f);
+            run(&w, 15, &st);
+            memset(&st, 0, sizeof st);
+            oct_reset();
+            run(&w, 30, &st);
+            snprintf(t, sizeof t, "TICKS %d %%", (int)(LV[c] * 100));
+            report(t, &st);
+            octaves(t);
+            wav_close(&w);
+        }
+        return 0;
+    }
+    if (!strcmp(only, "tone")) {                 /* the app's own power-on settings (app.c push_macros), A3 */
+        static const char *const NAME[4] = {"speaker cut on (USB in 1.0)", "line (no cut)", "line, FILTER open",
+                                            "line, open, no PULSE"};
+        int c;
+        printf("tone: the app's defaults, A3 held as the drone; octave bands of 15-45 s\n");
+        for (c = 0; c < 4; c++) {
+            tb_macros_t a = {0.89f, 0.71f, 1.62f, 0.25f, 14.0f};
+            defaults(c == 0);
+            tb_set(&a);
+            tb_set_keys(TB_KEYS_CENTER);
+            tb_set_morph(20.0f, 4.0f, 6.0f);
+            tb_set_evolve(0.5f);
+            tb_set_evolve_speed(1.0f);
+            tb_set_delay(0.5f, 0.45f, TB_DIV_DOTTED8);
+            tb_set_pulse(c == 3 ? 0.0f : 0.35f);
+            tb_set_filter(c >= 2 ? 0.0f : FILTER0);
+            wav_open(&w, dir, c == 0 ? "tone_speaker.wav" : c == 1 ? "tone_line.wav" : c == 2 ? "tone_open.wav" : "tone_nopulse.wav");
+            tb_note_on(57, 0.8f);
+            run(&w, 15, &st);
+            memset(&st, 0, sizeof st);
+            oct_reset();
+            run(&w, 30, &st);
+            report(NAME[c], &st);
+            octaves(NAME[c]);
+            wav_close(&w);
+        }
+        return 0;
+    }
 
     if (DO("morph")) {
         int k, from;
@@ -513,7 +656,7 @@ int main(int argc, char **argv)
             for (i = 0; i < (int)(4 * FS); i++) {
                 float l = i == 0 ? 1.0f : 0.0f, r = l;
                 int slot = (int)((i + 0.25f * FS) / (0.5f * FS));
-                delay_tick(&l, &r);
+                delay_tick(&l, &r, 0.0f);
                 if (slot < 8) {
                     if (fabsf(l) > pk[0][slot]) pk[0][slot] = fabsf(l);
                     if (fabsf(r) > pk[1][slot]) pk[1][slot] = fabsf(r);

@@ -12,6 +12,8 @@ ble_pairing = true             # a computer or a device that asks to pair, can
 ble_central = true             # GLO: the FM-1 connects out to a Bluetooth MIDI device (one link at a time)
 emu = ["midi"]                 # browser emulator only: "MIDI ports" on the page plays it from a MIDI keyboard (Chrome)
 headphones = true              # the jack read (plat_headphones): nothing in it, the speaker's highpass and limit
+usb_audio_channels = 4         # the master on 1-2, 3-4 silent: plat_usb_ch then says when a computer records, and
+                               # the speaker's highpass stays off what it records
 # the site (base/tools/make_site.py, base/tools/publish_site.sh) and firmware.json, for firmware hubs
 # (base/docs/FIRMWARE-JSON.md)
 tagline = "a deep drone that evolves"

@@ -12,6 +12,7 @@ expect speed_x10 10
 expect decay 14
 expect delay_pct 50
 expect pulse_pct 35
+expect ticks_pct 35
 expect filter_pct -22
 expect morph 20
 expect tempo 90
@@ -101,7 +102,7 @@ expect delay_pct 40
 expect div 0
 expect delay_ms 667
 expect pulse_pct 45
-# ENV held: SWELL, FADE, COLOR; LFO held: CLOUD
+# ENV held: SWELL, TICKS, COLOR; LFO held: CLOUD
 press ENV
 turn K1 8
 turn K2 -8
@@ -109,7 +110,7 @@ turn K4 10
 wait 30
 release ENV
 expect swell_ds 80
-expect fade_ds 30
+expect ticks_pct 19
 expect color_pct 50
 press LFO
 turn K1 -2
@@ -437,7 +438,7 @@ expect evolve_pct 70
 expect speed_x10 20
 expect reverb_pct 30
 expect swell_ds 80
-expect fade_ds 30
+expect ticks_pct 19
 expect color_pct 50
 expect cloud_pct 87
 expect morph 10

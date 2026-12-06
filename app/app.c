@@ -13,7 +13,8 @@
  *
  *   K1 FILTER (left a lowpass, the middle open, right a highpass)   K2 REVERB (wet)   K3 EVOLVE   K4 SPEED
  *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/16)   K4 PULSE
- *   ENV held:  K1 SWELL (a drone from nothing)   K2 FADE (a drone let go)   K3 DRONE (its level)   K4 COLOR
+ *   ENV held:  K1 SWELL (a drone from nothing; letting go takes 1.5 times it)   K2 TICKS (a glitchy hi-hat, into the
+ *              echo)   K3 DRONE (its level)   K4 COLOR
  *   LFO held:  K1 CLOUD (the memory's grains)   K2 STRUCTURE   K3 TIMBRE   K4 MEMORY (kept per lap)
  *   SELECT  MORPH: how long a new key takes        ALGO  TEMPO (MIDI clock overrides it)
  *   PRESET  the drone: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER (a sounding one morphs into it)
@@ -26,21 +27,23 @@
  *           found again at power-on or when it drops out. The keys go out to USB and Bluetooth; MIDI in (notes,
  *           clock) comes from either.
  *   The screen: a doorway with the key in it in big dots, a flame for each part of the drone with its note under it.
- *   Whatever you touch fills the screen for a moment, large. The speaker: with nothing in the headphone jack,
- *   nothing under ~200 Hz goes to it (fm1.toml headphones = true). */
+ *   Whatever you touch fills the screen for a moment, large. The speaker: with nothing in the headphone jack and no
+ *   computer recording over USB, nothing under ~200 Hz goes to it (fm1.toml headphones = true, usb_audio_channels). */
 #include "tomba_dsp.h"
 
 /* ------------------------------------------------------------------------------------------ settings --- */
-#define SET_MAGIC 0x544D4235u                /* "TMB5": the deep drone. TMB4's carry over what still means the same
+#define SET_MAGIC 0x544D4236u                /* "TMB6": TICKS where FADE was (FADE now follows SWELL). TMB5's carry
+                                              * over whole, TICKS at its default; TMB4's what still means the same
                                               * (the drone, filter, echo, pulse, cloud, tempo, Bluetooth device);
                                               * TMB3's the Bluetooth device, seed, octave and tempo */
+#define SET_MAGIC_TMB5 0x544D4235u
 #define SET_MAGIC_TMB4 0x544D4234u
 #define SET_MAGIC_TMB3 0x544D4233u
 typedef struct {
     uint32_t magic;
     float filter, reverb, evolve, speed;     /* the four */
     float decay, delay, pulse;               /* FX (TIME: div) */
-    float swell, fade, drone_lvl, color;     /* ENV */
+    float swell, ticks, drone_lvl, color;    /* ENV (TMB5: fade where ticks is) */
     float strength, structure, timbre, keep; /* LFO: Tomba's cloud */
     float morph, tempo;                      /* SELECT, ALGO */
     uint32_t seed;
@@ -77,6 +80,7 @@ static settings_t set;
 static uint8_t set_dirty;
 #define FEEDBACK 0.45f                       /* the echo's */
 #define FILTER_HOME tb_filter_pos(3000.0f)   /* power-on: a lowpass at 3 kHz */
+static float fade_of(float swell) { return swell * 1.5f; }   /* FADE follows SWELL (4 s in, 6 s out at power-on) */
 
 static void settings_defaults(void)
 {
@@ -90,7 +94,7 @@ static void settings_defaults(void)
     set.delay = 0.5f;
     set.pulse = 0.35f;
     set.swell = 4.0f;
-    set.fade = 6.0f;
+    set.ticks = 0.35f;
     set.drone_lvl = 1.0f;
     set.color = 0.3f;
     set.strength = 0.89f;                    /* Tomba's boot macros, the cloud's */
@@ -114,7 +118,7 @@ static int settings_ok(void)
     return set.magic == SET_MAGIC && in_range(set.filter, -1, 1) && in_range(set.reverb, 0, 1) &&
            in_range(set.evolve, 0, 1) && in_range(set.speed, 0.25f, 4) && in_range(set.decay, 4, 30) &&
            in_range(set.delay, 0, 1) && in_range(set.pulse, 0, 1) && in_range(set.swell, 0.5f, 30) &&
-           in_range(set.fade, 0.5f, 40) && in_range(set.drone_lvl, 0, 1.5f) && in_range(set.color, 0, 1) &&
+           in_range(set.ticks, 0, 1) && in_range(set.drone_lvl, 0, 1.5f) && in_range(set.color, 0, 1) &&
            in_range(set.strength, 0, 1) && in_range(set.structure, 0, 1) && in_range(set.timbre, 0, 2) &&
            in_range(set.keep, 0, 0.95f) && in_range(set.morph, 2, 120) && in_range(set.tempo, 40, 200) &&
            set.octave >= -2 && set.octave <= 2 && set.drone < TB_DRONE_NONE && set.div < TB_NDIVS &&
@@ -135,12 +139,13 @@ static void push_macros(void)
     tb_set_keep(set.keep);
     tb_set_drone_level(set.drone_lvl);
     tb_set_keys(TB_KEYS_CENTER);
-    tb_set_morph(set.morph, set.swell, set.fade);
+    tb_set_morph(set.morph, set.swell, fade_of(set.swell));
     tb_set_evolve(set.evolve);
     tb_set_evolve_speed(set.speed);
     tb_set_pump(0.0f, set.tempo, 0, 0.6f);   /* (no pump: the tempo for the pulse and the echo) */
     tb_set_delay(set.delay, FEEDBACK, set.div);
     tb_set_pulse(set.pulse);
+    tb_set_ticks(set.ticks);
 }
 
 int tomba_ble_off(void) { return set.ble_off; }
@@ -160,6 +165,10 @@ void app_init(void)
     int got = plat_store_load(OBJ_SETTINGS, &u, sizeof u);
     if (got == (int)sizeof set && u.s.magic == SET_MAGIC) {
         set = u.s;
+    } else if (got == (int)sizeof set && u.s.magic == SET_MAGIC_TMB5) {   /* TMB5: the same, FADE's place TICKS' */
+        set = u.s;
+        set.magic = SET_MAGIC;
+        set.ticks = 0.35f;
     } else {
         settings_defaults();
         if (got == (int)sizeof(settings4_t) && u.f.magic == SET_MAGIC_TMB4) {   /* TMB4: what still means the same */
@@ -211,6 +220,12 @@ static void midi_in(void)                    /* audio interrupt: the packets tha
         tb_midi((uint8_t)(pkt >> 8), (uint8_t)(pkt >> 16), (uint8_t)(pkt >> 24));
 }
 
+/* a computer recording the FM-1 over USB (fm1.toml usb_audio_channels = 4: plat_usb_ch answers only while one
+ * does; channels 3 and 4 stay silent): what it records is a line, so the speaker's low cut stays off it. Held half a
+ * second, so a dropped packet doesn't flip it. (The host always answers: there, the jack alone decides) */
+static volatile uint8_t usb_rec;
+static uint32_t usb_rec_left;
+
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
     uint32_t i;
@@ -218,6 +233,16 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     midi_in();
     if (n > APP_BLOCK)
         n = APP_BLOCK;
+#ifndef PLAT_HOST
+    {
+        uint32_t run;
+        if (plat_usb_ch(0, &run))
+            usb_rec_left = 22050u;
+        else
+            usb_rec_left = usb_rec_left > n ? usb_rec_left - n : 0u;
+        usb_rec = (uint8_t)(usb_rec_left != 0u);
+    }
+#endif
     tb_render(fbuf, n);
     for (i = 0; i < n; i++) {
         gain_now += (gain - gain_now) * 0.004f;               /* ~5 ms: turning MASTER does not click */
@@ -394,11 +419,11 @@ static void speak(void)                      /* a screen reader that has just st
     ann_tick(plat_ms());
 }
 
-enum { K_FILTER, K_REVERB, K_EVOLVE, K_SPEED, K_DECAY, K_DELAY, K_TIME, K_PULSE, K_SWELL, K_FADE, K_DRONE, K_COLOR,
+enum { K_FILTER, K_REVERB, K_EVOLVE, K_SPEED, K_DECAY, K_DELAY, K_TIME, K_PULSE, K_SWELL, K_TICKS, K_DRONE, K_COLOR,
        K_CLOUD, K_STRUCTURE, K_TIMBRE, K_MEMORY, K_MORPH, K_TEMPO, K_ALL };
 static const char *const KNOB_NAME[K_ALL] = {"FILTER", "REVERB", "EVOLVE", "SPEED",
                                              "DECAY", "DELAY", "TIME", "PULSE",
-                                             "SWELL", "FADE", "DRONE", "COLOR",
+                                             "SWELL", "TICKS", "DRONE", "COLOR",
                                              "CLOUD", "STRUCTURE", "TIMBRE", "MEMORY",
                                              "MORPH", "TEMPO"};
 static const char *const KNOB_WHERE[K_ALL] = {"K1", "K2", "K3", "K4", "FX + K1", "FX + K2", "FX + K3", "FX + K4",
@@ -440,7 +465,7 @@ static void knob_value(int32_t k, char *b)
     case K_TIME: text_cat(b, DIV_NAME[set.div]); break;
     case K_PULSE: off_or_pct(set.pulse, b); break;
     case K_SWELL: sec_text(set.swell, b); break;
-    case K_FADE: sec_text(set.fade, b); break;
+    case K_TICKS: off_or_pct(set.ticks, b); break;
     case K_DRONE: pct_text(set.drone_lvl, b); break;
     case K_COLOR: pct_text(set.color, b); break;
     case K_CLOUD: pct_text(set.strength, b); break;
@@ -477,7 +502,7 @@ static float knob_norm(int32_t k)            /* where its bar reaches, 0..1 (the
     case K_TIME: v = (float)(TB_NDIVS - 1 - set.div) / (float)(TB_NDIVS - 1); break;   /* longer: further */
     case K_PULSE: v = set.pulse; break;
     case K_SWELL: v = lg2(set.swell / 0.5f) / lg2(60.0f); break;
-    case K_FADE: v = lg2(set.fade / 0.5f) / lg2(80.0f); break;
+    case K_TICKS: v = set.ticks; break;
     case K_DRONE: v = set.drone_lvl / 1.5f; break;
     case K_COLOR: v = set.color; break;
     case K_CLOUD: v = set.strength; break;
@@ -529,7 +554,7 @@ static void knob_turn(int32_t k, int32_t e)
     case K_TIME: set.div = (uint8_t)clamp((int32_t)set.div + (e > 0 ? -1 : 1), 0, TB_NDIVS - 1); break;   /* right: longer */
     case K_PULSE: set.pulse = stepf(set.pulse, e, 0.02f, 0, 1); break;
     case K_SWELL: set.swell = stepx(set.swell, e, EIGHTH_OCT, 0.5f, 30); break;
-    case K_FADE: set.fade = stepx(set.fade, e, EIGHTH_OCT, 0.5f, 40); break;
+    case K_TICKS: set.ticks = stepf(set.ticks, e, 0.02f, 0, 1); break;
     case K_DRONE: set.drone_lvl = stepf(set.drone_lvl, e, 0.02f, 0, 1.5f); break;
     case K_COLOR: set.color = stepf(set.color, e, 0.02f, 0, 1); break;
     case K_CLOUD: set.strength = stepf(set.strength, e, 0.01f, 0, 1); break;
@@ -811,7 +836,12 @@ static void input(void)
     } else if (e != 0) {                     /* the TEMPO */
         knob_turn(K_TEMPO, e);
     }
-    speaker = (uint8_t)(plat_headphones() != 1);   /* nothing in the jack (or not read yet): the speaker */
+#ifdef __EMSCRIPTEN__
+    speaker = 0;                             /* the browser: the computer's own speakers or headphones, a line */
+#else
+    speaker = (uint8_t)(plat_headphones() != 1 && !usb_rec);   /* nothing in the jack (or not read yet) and no
+                                                                 * computer recording: the speaker */
+#endif
     if (speaker != ui.speaker) {
         ui.speaker = speaker;
         tb_set_speaker(speaker);
@@ -1448,8 +1478,8 @@ int app_expect(const char *what, int *got)
         *got = (int)(set.pulse * 100.0f + 0.5f);
     else if (!strcmp(what, "swell_ds"))
         *got = (int)(set.swell * 10.0f + 0.5f);
-    else if (!strcmp(what, "fade_ds"))
-        *got = (int)(set.fade * 10.0f + 0.5f);
+    else if (!strcmp(what, "ticks_pct"))
+        *got = (int)(set.ticks * 100.0f + 0.5f);
     else if (!strcmp(what, "drone_pct"))
         *got = (int)(set.drone_lvl * 100.0f + 0.5f);
     else if (!strcmp(what, "color_pct"))
