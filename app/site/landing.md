@@ -2,8 +2,8 @@
 
 TOMBA-1 turns the M-VAVE FM-1 into a deep drone that evolves. Press a key and the drone starts in that key. Press
 another and it moves there slowly, the shared notes staying while the rest cross over one at a time. EVOLVE keeps
-every part drifting, SPEED sets how fast, and a long bright room, a ping-pong echo and a soft pulse sit around it.
-A glitchy hi-hat of digital ticks plays over it. A storm can roll in, and its thunder sets the ticks off. TAPE puts
+every part drifting, SPEED sets how fast, and a long bright room and a ping-pong echo sit around it. A soft pulse
+and a glitchy hi-hat of digital ticks can join it, and a storm can roll in, its thunder setting the ticks off. TAPE puts
 all of it on a worn tape. It can play through Bluetooth headphones or a Bluetooth speaker.
 
 ![TOMBA-1 playing a drone in A: the key in big dots in a stone doorway, a flame for each note of the drone](manual/img/screen-drone.png "TOMBA-1 on the FM-1's screen")

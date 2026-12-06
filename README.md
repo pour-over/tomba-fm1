@@ -5,10 +5,11 @@ first one starts the drone (A3 gives A1 A2 E3 A3 E4: the key an octave down with
 that, the key and its fifth on top). Another key moves it there over MORPH (20 s): the notes both chords share stay,
 the rest cross over one at a time. The drone's own key lets it go. It never sits still: EVOLVE drifts each part's
 level, brightness, place and pitch, and now and then trades a part for another tone of the chord; SPEED makes all of
-that slower or faster. A low, muted pulse plays on every beat under it, a glitchy hi-hat of digital ticks over it, and
-rain if you want it: a storm that comes and goes, its thunder setting the ticks off. The drone is recorded into a
-7-second memory loop that a seeded grain cloud reads back. Everything goes through a bright 14-second room at 25 % wet
-(nothing under 300 Hz reaches it), a ping-pong delay and a tape. A port of Tomba, pourover's re-dreamer for the
+that slower or faster. Hold ARP for a low, muted pulse on every beat under it, a glitchy hi-hat of digital ticks over
+it, and rain: a storm that comes and goes, its thunder setting the ticks off. At power-on all three are off and the
+filter is open: the drone alone. The drone is recorded into a 7-second memory loop that a seeded grain cloud reads
+back. Everything goes through a bright 14-second room at 18 % wet (nothing under 300 Hz reaches it), a ping-pong delay
+and a tape. A port of Tomba, pourover's re-dreamer for the
 browser.
 
 - [Try it in the browser](https://pour-over.github.io/tomba-fm1/emu/), with sound: the same code as the FM-1.
@@ -85,14 +86,14 @@ dip of 3–10 dB for 40–220 ms, duller).
 | Control | Does |
 | --- | --- |
 | Keys | Every key is the key. The first starts the drone (paused or frozen, it plays). Another key morphs the drone to it over MORPH. The drone's own key lets it go (over 1.5 × SWELL); the next key starts a new one (over SWELL). The drone's key stays lit. F3–G5, OCT−/OCT+ ±2 octaves. |
-| K1 | FILTER: LP 3.0K at power-on. Left closes the lowpass toward 60 Hz; right opens it, stops at OPEN, then becomes a highpass rising to 1.2 kHz. |
-| K2 | REVERB wet 25 % (0 = OFF): the drone's send into the room, the room returned whole, so turned down it rings out. The rain goes into the room at its own level whatever REVERB is |
+| K1 | FILTER: OPEN at power-on. Left is a lowpass closing toward 60 Hz; right is a highpass rising to 1.2 kHz. Crossing the middle it stops at OPEN. |
+| K2 | REVERB wet 18 % (0 = OFF): the drone's send into the room, the room returned whole, so turned down it rings out. The rain goes into the room at its own level whatever REVERB is |
 | K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
 | K4 | TAPE 0 % (OFF): wow, flutter, saturation, a darker top; dropouts past 45 % |
 | FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · GLITCH 40 % (0 = OFF): how many ticks stutter, zap or crush |
 | ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30; letting go takes 1.5 × it) · SPEED 1.0X (0.25–4): how fast EVOLVE and the storm move · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
 | LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
-| ARP held + K1..K4 | TICKS 25 % (0 = OFF): their level · BUSY 35 %: ghosts, rolls, fills · RAIN 0 % (OFF): the storm's size · PULSE 35 % (0 = OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
+| ARP held + K1..K4 | TICKS 0 % (OFF): their level · BUSY 35 %: ghosts, rolls, fills · RAIN 0 % (OFF): the storm's size · PULSE 0 % (OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
 | SELECT | MORPH 20 s (2–120): how long a new key takes |
 | ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO or SEL page it picks a device. |
 | PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. |

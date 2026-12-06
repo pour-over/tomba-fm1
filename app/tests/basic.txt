@@ -6,18 +6,18 @@ expect playing 1
 expect drone 0
 expect drone_note -1
 expect voices 0
-expect reverb_pct 25
+expect reverb_pct 18
 expect evolve_pct 50
 expect tape_pct 0
 expect speed_x10 10
 expect decay 14
 expect delay_pct 50
 expect glitch_pct 40
-expect pulse_pct 35
-expect ticks_pct 25
+expect pulse_pct 0
+expect ticks_pct 0
 expect busy_pct 35
 expect rain_pct 0
-expect filter_pct -22
+expect filter_pct 0
 expect morph 20
 expect tempo 90
 expect delay_ms 500
@@ -55,8 +55,8 @@ wait 16000
 expect morphing 0
 expect voices 5
 shot morph3.png
-# K1 FILTER: toward the middle it stops at OPEN, then a highpass, back, then a lowpass. The zoom shows it
-turn K1 10
+# K1 FILTER: OPEN at power-on; left a lowpass, back it stops at OPEN, then a highpass, back, a lowpass. The zoom shows it
+turn K1 -1
 wait 30
 expect filter_pct -2
 expect zoom 0
@@ -119,17 +119,17 @@ expect speed_x10 20
 expect color_pct 50
 # ARP held: TICKS, BUSY, RAIN, PULSE
 press ARP
-turn K1 -3
+turn K1 10
 turn K2 10
 turn K3 15
-turn K4 5
+turn K4 22
 wait 2000
 shot arp_page.png
 release ARP
-expect ticks_pct 19
+expect ticks_pct 20
 expect busy_pct 55
 expect rain_pct 30
-expect pulse_pct 45
+expect pulse_pct 44
 press LFO
 turn K1 -2
 wait 30
@@ -451,12 +451,12 @@ expect drone_note -1
 expect decay 16
 expect delay_pct 40
 expect div 0
-expect pulse_pct 45
+expect pulse_pct 44
 expect evolve_pct 70
 expect speed_x10 20
 expect reverb_pct 30
 expect swell_ds 80
-expect ticks_pct 19
+expect ticks_pct 20
 expect busy_pct 55
 expect rain_pct 30
 expect tape_pct 16

@@ -3,11 +3,12 @@
 TOMBA-1 turns the M-VAVE FM-1 into a deep drone that evolves. Press a key and the drone starts in that key. Press
 another and it moves there slowly: the notes both keys share keep sounding, and the rest cross over one at a time.
 It never sits still. Each part drifts in level, brightness, place and pitch, and now and then one is traded for
-another tone of the chord. A long, bright room, a ping-pong echo and a soft, low pulse sit around it, with a glitchy
-hi-hat of digital ticks over it. Turn up RAIN and a storm comes and goes around all of it, and its thunder sets the
-ticks off. A tape runs under everything if you want it. It can play through Bluetooth headphones or a speaker.
+another tone of the chord. A long, bright room and a ping-pong echo sit around it. Hold ARP to add a soft, low pulse
+under it and a glitchy hi-hat of digital ticks over it. Turn up RAIN and a storm comes and goes around all of it, and
+its thunder sets the ticks off. A tape runs under everything if you want it. It can play through Bluetooth
+headphones or a speaker.
 
-![The drone in A: the key in big dots in a stone doorway, five candle flames on the floor labelled A1 A2 E3 A3 E4, and FILTER, REVERB, EVOLVE and SPEED along the bottom](img/screen-drone.png "TOMBA-1 playing a drone in A")
+![The drone in A: the key in big dots in a stone doorway, five candle flames on the floor labelled A1 A2 E3 A3 E4, and FILTER, REVERB, EVOLVE and TAPE along the bottom](img/screen-drone.png "TOMBA-1 playing a drone in A")
 
 ---
 
@@ -47,8 +48,9 @@ TOMBA-1 is silent when you switch it on.
 - **Press the drone's own key.** The drone lets go and fades out. The next key starts a new one.
 - **Turn EVOLVE (K3).** At 0 the drone holds still. Turned up, every part drifts, and over a few minutes parts are
   traded for other tones of the chord. **SPEED (K4)** makes all of that slower or faster.
-- **Hold ARP: the ticks and the rain.** TICKS (K1) is a glitchy hi-hat made of digital ticks. It plays while the
-  drone sounds and grooves with a little swing. Every eighth bar ends in a fill, and the rolls and fills are thrown
+- **Hold ARP: the pulse, the ticks and the rain.** All three are off at power-on. PULSE (K4) is a soft, low kick on
+  every beat. TICKS (K1) is a glitchy hi-hat made of digital ticks. Turned up, it plays while the drone sounds and
+  grooves with a little swing. Every eighth bar ends in a fill, and the rolls and fills are thrown
   into the echo while the groove stays dry. BUSY (K2) sets how many ghost notes and rolls play. EVOLVE moves it to
   another groove now and then. GLITCH (FX + K4) turns more of the ticks into stutters, zaps and crushed bursts.
 - **Turn RAIN (ARP + K3).** Rain comes in around the drone: a fine hiss of drops, drops tapping on things, drops
@@ -91,14 +93,14 @@ bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START O
 | Control | Does |
 | --- | --- |
 | Keys | The first key starts the drone. Another key moves it there over MORPH. The drone's key lets it go. OCT− and OCT+ shift the keys by up to two octaves. |
-| K1 | FILTER. Left is a lowpass (LP 3.0K at power-on). The middle is OPEN. Right is a highpass up to 1.2 kHz. |
-| K2 | REVERB: how much of the drone goes into the room (25 % at power-on). Turned down, the room rings out. |
+| K1 | FILTER. The middle is OPEN, where it starts at power-on. Left is a lowpass. Right is a highpass up to 1.2 kHz. |
+| K2 | REVERB: how much of the drone goes into the room (18 % at power-on). Turned down, the room rings out. |
 | K3 | EVOLVE: how far the parts drift and how often one is traded (50 %) |
 | K4 | TAPE: wow, flutter, saturation and a darker top (off at power-on) |
 | FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · GLITCH (how many ticks stutter, zap or crush; 40 %) |
 | ENV + K1..K4 | SWELL (how long a new drone takes to come in; it takes half as long again to leave) · SPEED (how fast EVOLVE and the storm move, 0.25× to 4×) · DRONE (its level) · COLOR (pure sines to brighter waves) |
 | LFO + K1..K4 | CLOUD (grains read back from a seven-second memory of the drone) · STRUCTURE · TIMBRE · MEMORY (how much the memory keeps each lap) |
-| ARP + K1..K4 | TICKS (the hi-hat's level, 25 %) · BUSY (ghosts, rolls and fills, 35 %) · RAIN (the storm's size, off at power-on) · PULSE (the soft kick on every beat) |
+| ARP + K1..K4 | TICKS (the hi-hat's level, off at power-on) · BUSY (ghosts, rolls and fills, 35 %) · RAIN (the storm's size, off at power-on) · PULSE (the soft kick on every beat, off at power-on) |
 | SELECT | MORPH: how long a key change takes, 2 to 120 seconds |
 | ALGO | TEMPO, 40–200 BPM, for the pulse and the echo. MIDI clock takes it over. |
 | PRESET | The drone's kind: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER. A sounding drone moves into the new kind. |

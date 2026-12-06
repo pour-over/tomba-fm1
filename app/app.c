@@ -106,7 +106,7 @@ typedef struct {                             /* TMB3's */
 static settings_t set;
 static uint8_t set_dirty;
 #define FEEDBACK 0.45f                       /* the echo's */
-#define FILTER_HOME tb_filter_pos(3000.0f)   /* power-on: a lowpass at 3 kHz */
+#define FILTER_HOME 0.0f                     /* power-on: OPEN */
 static float fade_of(float swell) { return swell * 1.5f; }   /* FADE follows SWELL (4 s in, 6 s out at power-on) */
 
 static void settings_defaults(void)
@@ -114,7 +114,7 @@ static void settings_defaults(void)
     uint32_t j;
     set.magic = SET_MAGIC;
     set.filter = FILTER_HOME;
-    set.reverb = 0.25f;
+    set.reverb = 0.18f;
     set.evolve = 0.5f;
     set.tape = 0.0f;
     set.decay = 14.0f;
@@ -128,10 +128,10 @@ static void settings_defaults(void)
     set.structure = 0.71f;
     set.timbre = 1.62f;
     set.keep = 0.6f;
-    set.ticks = 0.25f;
+    set.ticks = 0.0f;                        /* the default patch: the drone alone (TICKS, RAIN, PULSE off) */
     set.busy = 0.35f;
     set.rain = 0.0f;
-    set.pulse = 0.35f;
+    set.pulse = 0.0f;
     set.morph = 20.0f;
     set.tempo = 90.0f;
     set.seed = 7840u;
