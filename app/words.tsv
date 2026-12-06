@@ -62,3 +62,14 @@ TAPE	tape
 GLITCH	glitch
 BUSY	busy
 RAIN	rain
+SPEAKERS	speakers
+SPEAKER	speaker
+SEARCHING	looking for speakers
+NONE FOUND	none found
+FORGOT	forgot
+REFUSED	refused
+NOT REMEMBERED	not remembered
+SPEAKER LOST	speaker lost
+ALGO PICKS   SEL CONNECTS	algo picks, sel connects
+SEL CONNECTS   HOLD FORGETS	sel connects, hold forgets
+SEL AGAIN CLOSES	sel again closes

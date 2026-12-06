@@ -5,7 +5,7 @@ another and it moves there slowly: the notes both keys share keep sounding, and 
 It never sits still. Each part drifts in level, brightness, place and pitch, and now and then one is traded for
 another tone of the chord. A long, bright room, a ping-pong echo and a soft, low pulse sit around it, with a glitchy
 hi-hat of digital ticks over it. Turn up RAIN and a storm comes and goes around all of it, and its thunder sets the
-ticks off. A tape runs under everything if you want it.
+ticks off. A tape runs under everything if you want it. It can play through Bluetooth headphones or a speaker.
 
 ![The drone in A: the key in big dots in a stone doorway, five candle flames on the floor labelled A1 A2 E3 A3 E4, and FILTER, REVERB, EVOLVE and SPEED along the bottom](img/screen-drone.png "TOMBA-1 playing a drone in A")
 
@@ -108,6 +108,7 @@ bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START O
 | SEQ | A new seed for the grain cloud |
 | SAVE | Keeps your settings across a power cycle. It is lit while there are unsaved changes. |
 | GLO | Bluetooth MIDI devices: press to list them, ALGO picks one, press again to connect. Hold for a second to switch Bluetooth off or on. |
+| SEL | Bluetooth speakers and headphones: press to list them, ALGO picks one, press again to connect. Press while connected to let it go. Hold for a second on the list to forget the one picked. |
 | MASTER | Volume |
 
 ---
@@ -128,6 +129,21 @@ itself is not kept: TOMBA-1 always starts silent.
 - With nothing in the headphone jack, the low end is rolled off below about 200 Hz so the built-in speaker stays
   clean. Headphones and line out get the full range, and so does the computer while it records the FM-1 over USB.
   The USB input has four channels: TOMBA-1 is on 1 and 2; 3 and 4 are silent.
+
+### Bluetooth speakers and headphones
+
+TOMBA-1 can play through Bluetooth headphones or a Bluetooth speaker.
+
+1. Put the speaker or headphones in pairing mode.
+2. Press **SEL**. The list shows the ones TOMBA-1 remembers first (with a dot), then the ones it finds around it.
+3. Turn **ALGO** to pick one and press **SEL** again. CONNECTED fills the screen and a blue dot sits in the header.
+
+While it plays there, the FM-1's own speaker and outputs are quiet. The sound reaches your ears 150 to 300 ms after a
+key, which a drone doesn't mind. Press **SEL** while it plays to let it go and bring the sound back to the FM-1.
+
+Press SAVE and TOMBA-1 connects to that speaker again at power-on, and again if it drops out. Let it go with SEL and
+it stops doing that. If a speaker you used before refuses to connect, hold SEL on its name to forget it, then pair it
+again. Holding GLO to switch Bluetooth off switches the speaker off too.
 
 TOMBA-1 also tells a screen reader what is on its screen, through the
 [FM-1 Screen Reader](https://charlesvestal.github.io/fm1-reader/).

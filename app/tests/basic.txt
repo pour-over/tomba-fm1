@@ -523,3 +523,98 @@ release GLO
 wait 1500
 expect ble_off 0
 expect ble 2
+# Bluetooth audio (bt_audio): SEL lists the speakers and headphones, ALGO picks, SEL connects; off until wanted
+bta add Clip4
+bta add TMA2
+expect bta 0
+expect spk_page 0
+tap SEL
+wait 30
+expect spk_page 1
+expect bta 1
+expect dev_page 0
+wait 1100
+expect spk_count 2
+expect spk_pick 0
+turn ALGO 1
+wait 30
+expect spk_pick 1
+wait 2000
+shot speakers.png
+tap SEL
+wait 30
+expect spk_page 0
+wait 400
+expect bta 7
+expect spk_out 1
+expect bta_auto 1
+expect dirty 1
+expect speaker 0
+wait 2000
+shot speaker_on.png
+# kept with SAVE: the last speaker connected again after a power cycle, without a press
+tap SAVE
+wait 30
+reboot
+wait 2500
+expect bta 0
+wait 1000
+expect bta 7
+expect spk_out 1
+# SEL while it plays: let go by hand, the FM-1's own output back, not connected again at power-on
+tap SEL
+wait 30
+expect spk_out 0
+expect bta_auto 0
+expect spk_page 0
+# the list again: the remembered one first; it connects, then leaves while playing and is tried again
+tap SEL
+wait 1100
+expect spk_count 2
+expect spk_pick 0
+tap SEL
+wait 400
+expect bta 7
+expect bta_auto 1
+bta drop TMA2
+wait 30
+expect spk_out 0
+wait 4500
+expect spk_out 0
+bta add TMA2
+wait 30000
+wait 500
+expect bta 7
+expect spk_out 1
+# held a second on the list: the remembered one picked is forgotten (let go first: SEL while it plays lets go)
+tap SEL
+wait 30
+expect spk_out 0
+tap SEL
+wait 1100
+expect spk_count 2
+press SEL
+wait 1100
+release SEL
+wait 30
+expect bta_known 0
+expect bta_auto 0
+expect spk_count 2
+expect spk_page 1
+# GLO held a second: Bluetooth off takes Bluetooth audio (and the list) with it; SEL then says so
+press GLO
+wait 1200
+release GLO
+wait 50
+expect ble_off 1
+expect bta 0
+expect spk_page 0
+tap SEL
+wait 30
+expect spk_page 0
+expect bta 0
+press GLO
+wait 1200
+release GLO
+wait 50
+expect ble_off 0

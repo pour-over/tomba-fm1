@@ -30,6 +30,10 @@
  *           it go (and forgets it). Held a second: Bluetooth off / on. The device connected is remembered (SAVE) and
  *           found again at power-on or when it drops out. The keys go out to USB and Bluetooth; MIDI in (notes,
  *           clock) comes from either.
+ *   SEL     Bluetooth audio out (fm1.toml bt_audio): pressed, the speakers and headphones (the remembered ones first,
+ *           then a scan's; ALGO picks one); again, connect it: the sound goes there and the FM-1's own output is
+ *           muted. Connected, again lets it go. Held a second on the list: forget the remembered one picked. The last
+ *           one is connected again at power-on (SAVE keeps that) and when it drops out, unless let go by hand.
  *   The screen: a doorway with the key in it in big dots, a flame for each part of the drone with its note under it.
  *   Whatever you touch fills the screen for a moment, large. The speaker: with nothing in the headphone jack and no
  *   computer recording over USB, nothing under ~200 Hz goes to it (fm1.toml headphones = true, usb_audio_channels). */
@@ -58,7 +62,10 @@ typedef struct {
     uint8_t drone, div;
     uint8_t ble_off;                         /* Bluetooth switched off (GLO held) */
     char dev[21];                            /* the Bluetooth MIDI device to find again ("" none) */
+    uint8_t bta_auto;                        /* SEL: the last Bluetooth speaker connected again at power-on (a byte of
+                                              * the struct's padding: a TMB7 save from 1.1 reads 0) */
 } settings_t;
+_Static_assert(sizeof(settings_t) == 120u, "settings_t: TMB7's size (1.1's saves load by it)");
 typedef struct {                             /* TMB6's and TMB5's (TMB5: fade where ticks is) */
     uint32_t magic;
     float filter, reverb, evolve, speed;
@@ -134,6 +141,7 @@ static void settings_defaults(void)
     set.ble_off = 0;
     for (j = 0; j < sizeof set.dev; j++)
         set.dev[j] = 0;
+    set.bta_auto = 0;
 }
 
 static int in_range(float v, float lo, float hi) { return v >= lo && v <= hi; }   /* (NaN fails both) */
@@ -251,6 +259,8 @@ void app_init(void)
     }
     if (!settings_ok())
         settings_defaults();
+    if (set.bta_auto > 1u)                   /* (the padding byte of an older save, should it hold anything) */
+        set.bta_auto = 0;
     tb_init(set.seed);
     push_macros();
     tb_drone_shape(set.drone);               /* silent until the first key: it sets the drone */
@@ -414,6 +424,13 @@ static struct {
     uint32_t glo_t;                          /* GLO went down (0: not held, or its hold already acted) */
     uint32_t dev_at;                         /* the page's last touch: it closes itself after 30 s */
     uint32_t seek_t0, seek_after;            /* finding the remembered device: this scan's start; not before */
+    uint8_t spk_page;                        /* SEL: the speakers and headphones, listed (plat_bta_*) */
+    uint8_t spk_up, spk_user, spk_tries;     /* Bluetooth audio on; a connect asked by hand; power-on's tries */
+    int8_t spk_pick;                         /* ALGO's pick on that list */
+    int8_t spk_was;                          /* plat_bta_state() last frame */
+    uint32_t sel_t;                          /* SEL went down (0: not held, or its hold already acted) */
+    uint32_t spk_at, spk_try_at;             /* the list's last touch (it closes after 30 s); the next try not before */
+    char spk_name[17];                       /* the speaker connecting or connected */
 } ui;
 
 static void announce(const char *a, const char *b)   /* to a screen reader (announce.c, fm1-reader) only */
@@ -649,12 +666,228 @@ static void summon(void)                     /* Tomba: summoning a drone thaws t
     ui.params_dirty = 1;
 }
 
+/* ---------------------------------------------------------------------------------- Bluetooth audio --- */
+/* SEL: the sound to Bluetooth headphones or a speaker (fm1-base's A2DP source, plat_bta_*). The list is the
+ * remembered ones (the last first) and then a scan's new ones. Bluetooth audio stays off until it is wanted: SEL, or
+ * power-on's connect when the last speaker was connected and not let go by hand (set.bta_auto, kept with SAVE). */
+static int spk_busy(int st)                  /* a link under way or up: SEL lets it go */
+{
+    return st == PLAT_BTA_PAGING || st == PLAT_BTA_LINKED || st == PLAT_BTA_SETUP || st == PLAT_BTA_STREAMING;
+}
+static int spk_out(void)                     /* the sound goes to the speaker (the FM-1's own output muted) */
+{
+    return ui.spk_up && plat_bta_state() == PLAT_BTA_STREAMING && plat_bta_out_device();
+}
+static void spk_on(void)
+{
+    if (!ui.spk_up) {
+        plat_bta_on(1);
+        ui.spk_up = 1;
+    }
+}
+static void spk_copy(char *d, const char *s) /* 17 bytes */
+{
+    uint32_t j;
+    for (j = 0; j < 16u && s[j]; j++)
+        d[j] = s[j];
+    d[j] = 0;
+}
+static int spk_entry(int i, char *name)      /* the list's entry i: remembered k -> k + 1, found f -> -(f + 1), 0 none */
+{
+    char nm[17], kn[17];
+    int k, f, nk, at;
+    if (i < 0)
+        return 0;
+    for (nk = 0; plat_bta_known(nk, nm); nk++)
+        if (nk == i) {
+            if (name)
+                spk_copy(name, nm);
+            return nk + 1;
+        }
+    for (f = 0, at = nk; plat_bta_found(f, nm); f++) {
+        for (k = 0; k < nk && !(plat_bta_known(k, kn) && text_eq(kn, nm)); k++)
+            ;
+        if (k < nk)
+            continue;                        /* (remembered: listed already) */
+        if (at++ == i) {
+            if (name)
+                spk_copy(name, nm);
+            return -(f + 1);
+        }
+    }
+    return 0;
+}
+static int spk_count(void)
+{
+    int n = 0;
+    while (n < 12 && spk_entry(n, 0))
+        n++;
+    return n;
+}
+static void spk_say(void)                    /* the entry ALGO points at */
+{
+    char name[17];
+    if (spk_entry(ui.spk_pick, name))
+        app_say("SPEAKER", name);
+    else
+        app_say("SPEAKERS", "SEARCHING");
+}
+static void spk_auto(int on)                 /* connected again at power-on, or not (SAVE keeps it) */
+{
+    if (set.bta_auto != (uint8_t)on) {
+        set.bta_auto = (uint8_t)on;
+        set_dirty = 1;
+    }
+}
+static void spk_close(void)                  /* the list closes (its scan stops) */
+{
+    if (ui.spk_page && ui.spk_up)
+        plat_bta_scan(0);
+    ui.spk_page = 0;
+    ui.params_dirty = 1;
+}
+static void spk_off(void)                    /* Bluetooth off: the link ends, the radio's Classic side quiet */
+{
+    spk_close();
+    if (ui.spk_up) {
+        plat_bta_hangup();
+        plat_bta_on(0);
+        ui.spk_up = 0;
+    }
+    ui.spk_was = PLAT_BTA_OFF;
+}
+static void spk_button(void)                 /* SEL: list; then connect the pick; connected, let it go */
+{
+    char name[17];
+    int e;
+    if (set.ble_off) {
+        app_say("BLUETOOTH", "OFF");
+        return;
+    }
+    spk_on();
+    if (!ui.spk_page) {
+        if (spk_busy(plat_bta_state())) {    /* let go by hand: not connected again at power-on */
+            plat_bta_hangup();
+            ui.spk_user = 0;
+            spk_auto(0);
+            app_say("LET GO", ui.spk_name);
+            return;
+        }
+        ui.dev_page = 0;                     /* (one list at a time: GLO's closes) */
+        ui.spk_page = 1;
+        ui.spk_pick = 0;
+        ui.spk_at = plat_ms();
+        plat_bta_scan(1);
+        spk_say();
+        ui.params_dirty = 1;
+        return;
+    }
+    e = spk_entry(ui.spk_pick, name);
+    spk_close();
+    if (!e) {
+        app_say("SPEAKERS", "NONE FOUND");
+        return;
+    }
+    if (e > 0)
+        (void)plat_bta_reconnect(e - 1);
+    else
+        plat_bta_pick(-e - 1);
+    spk_copy(ui.spk_name, name);
+    ui.spk_user = 1;
+    app_say("CONNECTING", name);
+}
+static void spk_hold(void)                   /* SEL held a second on the list: forget the remembered one picked */
+{
+    char name[17];
+    int e;
+    if (!ui.spk_page)
+        return;
+    e = spk_entry(ui.spk_pick, name);
+    ui.spk_at = plat_ms();
+    ui.params_dirty = 1;
+    if (e <= 0) {
+        app_say("SPEAKER", e ? "NOT REMEMBERED" : "NONE");
+        return;
+    }
+    if (e == 1) {                            /* the last one: if it is the one connected, it goes too */
+        if (spk_busy(plat_bta_state()))
+            plat_bta_hangup();
+        spk_auto(0);
+    }
+    plat_bta_forget(e - 1);
+    if (ui.spk_pick > 0 && !spk_entry(ui.spk_pick, 0))
+        ui.spk_pick--;
+    app_say("FORGOT", name);
+}
+static void spk_frame(void)                  /* main loop: power-on's connect, the list's scan, the news */
+{
+    static int found;
+    uint32_t now = plat_ms();
+    char name[17];
+    int st, n;
+    if (set.bta_auto && !set.ble_off && !ui.spk_page && ui.spk_tries < 4u && (int32_t)(now - ui.spk_try_at) >= 0) {
+        st = ui.spk_up ? plat_bta_state() : PLAT_BTA_OFF;
+        if (!spk_busy(st) && st != PLAT_BTA_SCANNING) {   /* four tries, 30 s apart (a speaker switched on later) */
+            spk_on();
+            if (plat_bta_known(0, name) && plat_bta_reconnect(0) == 0) {
+                spk_copy(ui.spk_name, name);
+                ui.spk_user = 0;
+                ui.spk_tries++;
+            } else {
+                ui.spk_tries = 4u;           /* (none remembered: nothing to try) */
+            }
+        }
+        ui.spk_try_at = now + 30000u;
+    }
+    if (!ui.spk_up)
+        return;
+    st = plat_bta_state();
+    if (ui.spk_page && now - ui.spk_at > 30000u)
+        spk_close();
+    if (ui.spk_page && st != PLAT_BTA_SCANNING && !spk_busy(st))
+        plat_bta_scan(2);                    /* (the scan again while the list is up, what it found kept) */
+    n = ui.spk_page ? spk_count() : 0;
+    if (ui.spk_page && n != found) {         /* the list grew: the first one is named at once */
+        if (!found && n)
+            spk_say();
+        ui.params_dirty = 1;
+    }
+    found = n;
+    if (plat_bta_lost() == PLAT_BTA_LOST_STREAMING) {   /* it went away while playing: tried again, as at power-on */
+        app_say("SPEAKER LOST", ui.spk_name);
+        ui.spk_tries = 0;
+        ui.spk_try_at = now + 3000u;
+    }
+    if (st != ui.spk_was) {
+        if (st == PLAT_BTA_STREAMING) {
+            if (!ui.spk_name[0] && plat_bta_known(0, name))
+                spk_copy(ui.spk_name, name);
+            app_say("CONNECTED", ui.spk_name);
+            spk_auto(1);
+            ui.spk_tries = 0;
+            ui.spk_user = 0;
+        } else if (spk_busy(ui.spk_was) && ui.spk_was != PLAT_BTA_STREAMING && !spk_busy(st)) {
+            if (ui.spk_user)                 /* a connect asked by hand that did not get there */
+                app_say(st == PLAT_BTA_REFUSED ? "REFUSED" : "NO ANSWER", ui.spk_name);
+            ui.spk_user = 0;
+        }
+        ui.spk_was = (int8_t)st;
+        ui.params_dirty = 1;
+    }
+}
+
 /* ---------------------------------------------------------------------------------------- Bluetooth --- */
 static void ble_toggle(void)                 /* GLO held: off ends every link, the radio quiet; kept with SAVE */
 {
     set.ble_off = (uint8_t)!set.ble_off;
     set_dirty = 1;
     ui.dev_page = 0;
+    if (set.ble_off) {
+        spk_off();
+    } else {
+        ui.spk_tries = 0;                    /* (the last speaker tried again, as at power-on) */
+        ui.spk_try_at = plat_ms() + 2000u;
+    }
     plat_ble_enable(!set.ble_off);
     app_say("BLUETOOTH", set.ble_off ? "OFF" : "ON");
 }
@@ -670,6 +903,7 @@ static void dev_button(void)                 /* GLO: look; then connect the pick
 {
     int ev;
     if (!btdev_busy() && !ui.dev_page) {
+        spk_close();                         /* (one list at a time: SEL's closes) */
         ui.dev_page = 1;
         ui.dev_at = plat_ms();
         app_say("BLUETOOTH", "LOOKING");
@@ -854,6 +1088,10 @@ static void input(void)
             if (FM1B_BLE)
                 ui.glo_t = plat_ms() | 1u;
             break;
+        case B_SEL:                          /* Bluetooth audio: acted on at release; held a second, forget */
+            if (FM1B_BT_AUDIO)
+                ui.sel_t = plat_ms() | 1u;
+            break;
         case B_SAVE:
             if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
                 set_dirty = 0;
@@ -880,7 +1118,18 @@ static void input(void)
                 dev_button();
         }
     }
-    for (k = 0; k < 4u; k++)                 /* K1..K4: the four, or a held page's four */
+    if (ui.sel_t) {
+        if (btn >> B_SEL & 1u) {
+            if (plat_ms() - ui.sel_t >= 1000u) {
+                ui.sel_t = 0;
+                spk_hold();
+            }
+        } else {
+            ui.sel_t = 0;
+            spk_button();
+        }
+    }
+    for (k = 0; k < 4u; k++)                /* K1..K4: the four, or a held page's four */
         if ((e = plat_enc((int)(EN_K1 + k))) != 0)
             knob_turn((int32_t)k + 4 * ui.page, e);
     if ((e = plat_enc(EN_SELECT)) != 0)      /* MORPH */
@@ -897,14 +1146,21 @@ static void input(void)
         btdev_choose(btdev_pick() + (e > 0 ? 1 : -1));
         ui.dev_at = plat_ms();
         dev_say();
+    } else if (e != 0 && ui.spk_page) {      /* SEL's list up: ALGO picks the speaker */
+        int n = spk_count(), p = ui.spk_pick + (e > 0 ? 1 : -1);
+        ui.spk_pick = (int8_t)(p < 0 ? 0 : p >= n ? (n ? n - 1 : 0) : p);
+        ui.spk_at = plat_ms();
+        ui.params_dirty = 1;
+        spk_say();
     } else if (e != 0) {                     /* the TEMPO */
         knob_turn(K_TEMPO, e);
     }
 #ifdef __EMSCRIPTEN__
     speaker = 0;                             /* the browser: the computer's own speakers or headphones, a line */
 #else
-    speaker = (uint8_t)(plat_headphones() != 1 && !usb_rec);   /* nothing in the jack (or not read yet) and no
-                                                                 * computer recording: the speaker */
+    speaker = (uint8_t)(plat_headphones() != 1 && !usb_rec && !spk_out());   /* nothing in the jack (or not read
+                                                                 * yet), no computer recording and no Bluetooth
+                                                                 * speaker taking the sound: the FM-1's speaker */
 #endif
     if (speaker != ui.speaker) {
         ui.speaker = speaker;
@@ -917,7 +1173,7 @@ static void input(void)
     plat_glow(1);
     plat_leds((tb_playing() ? 1u << B_PLAY : 0u) | (tb_frozen() ? 1u << B_REC : 0u) |
               (set_dirty ? 1u << B_SAVE : 0u) | (btn & (1u << B_FX | 1u << B_ENV | 1u << B_LFO | 1u << B_ARP)) |
-              (ui.dev_page || btdev_ready() ? 1u << B_GLO : 0u),
+              (ui.dev_page || btdev_ready() ? 1u << B_GLO : 0u) | (ui.spk_page || spk_out() ? 1u << B_SEL : 0u),
               keys | tb_lit(first, NKEYS));  /* the drone's key stays lit */
 }
 
@@ -1203,10 +1459,15 @@ static void draw_header(uint32_t now)
     int_text((int32_t)(tb_tempo() + 0.5f), v);
     x = 212 - text_w(&FONT_B, v);
     cv_text(x, 6, &FONT_B, v, C_SOOT);
-    if (tb_clocked())
-        cv_text(x - 6 - text_w(&FONT_T, "CLK"), 10, &FONT_T, "CLK", C_SOOT);
-    else if (FM1B_BLE && !set.ble_off && (btdev_ready() || plat_ble_connected()))
-        cv_rect(x - 12, 12, 6, 6, RGB(60, 110, 60));   /* Bluetooth: a green dot while connected */
+    if (tb_clocked()) {
+        x -= 6 + text_w(&FONT_T, "CLK");
+        cv_text(x, 10, &FONT_T, "CLK", C_SOOT);
+    } else if (FM1B_BLE && !set.ble_off && (btdev_ready() || plat_ble_connected())) {
+        x -= 12;
+        cv_rect(x, 12, 6, 6, RGB(60, 110, 60));   /* Bluetooth MIDI: a green dot while connected */
+    }
+    if (spk_out())
+        cv_rect(x - 10, 12, 6, 6, RGB(60, 90, 150));   /* Bluetooth audio: a blue dot while the speaker plays */
     cv_blit(0, 0);
 }
 
@@ -1328,6 +1589,27 @@ static void draw_devices(void)               /* GLO's page: the Bluetooth MIDI d
     cv_text(232 - text_w(&FONT_T, t), KNOB_Y + 50, &FONT_T, t, C_TRACK);
 }
 
+static void draw_speakers(void)              /* SEL's list: the speakers and headphones, ALGO's pick lit */
+{
+    char name[17];
+    int n = spk_count(), pick = ui.spk_pick, top, i, e;
+    cv_text(8, KNOB_Y + 4, &FONT_XS, plat_bta_state() == PLAT_BTA_SCANNING ? "Looking for speakers" :
+            "Speakers, headphones", C_SAGE);
+    top = pick < 2 ? 0 : pick - 1;           /* three rows, the pick kept in view */
+    if (top > n - 3)
+        top = n - 3 < 0 ? 0 : n - 3;
+    for (i = top; i < n && i < top + 3; i++)
+        if ((e = spk_entry(i, name)) != 0) {
+            int32_t y = KNOB_Y + 20 + (i - top) * 14;
+            cv_text(8, y, &FONT_XS, i == pick ? ">" : "", C_WHITE);
+            cv_text(18, y, &FONT_XS, name, i == pick ? C_WHITE : C_FAINT);
+            if (e > 0)
+                cv_rect(226, y + 4, 5, 5, C_SAGE);   /* remembered: a dot */
+        }
+    cv_text(8, KNOB_Y + 50, &FONT_T, !n ? "SEL AGAIN CLOSES" : spk_entry(pick, 0) > 0 ? "SEL CONNECTS   HOLD FORGETS" :
+            "ALGO PICKS   SEL CONNECTS", C_FAINT);
+}
+
 static void draw_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t k, uint16_t hue)   /* where k sits */
 {
     int32_t v = (int32_t)(knob_norm(k) * (float)w + 0.5f), a, b;
@@ -1349,6 +1631,8 @@ static void draw_foot(void)                  /* the page's four: name, value, a 
     cv_rect(0, FOOT_Y, 240, 2, C_MORTAR);
     if (ui.dev_page) {
         draw_devices();
+    } else if (ui.spk_page) {
+        draw_speakers();
     } else {
         for (i = 0; i < 4u; i++) {
             int32_t k = (int32_t)i + 4 * ui.page, cx = 30 + 60 * (int32_t)i;
@@ -1461,6 +1745,12 @@ void app_ui_init(void)
     ui.zoom_k = -1;
     ui.speaker = 0xFFu;
     ui.params_dirty = 1;
+    ui.spk_up = ui.spk_page = ui.spk_user = ui.spk_tries = 0;   /* (Bluetooth audio off at a boot: the simulator's
+                                              * reboot keeps the app's memory, a power cycle does not) */
+    ui.spk_pick = 0;
+    ui.spk_name[0] = 0;
+    ui.spk_was = PLAT_BTA_OFF;
+    ui.spk_try_at = plat_ms() + 3000u;       /* the last speaker, if kept: tried once Bluetooth is up */
 }
 
 void app_frame(void)
@@ -1472,6 +1762,7 @@ void app_frame(void)
     input();
     speak();
     ble_frame();
+    spk_frame();
     d = tb_drone_note();
     if (d != ui.last_drone) {                /* the drone came, moved or went: said (the screen shows it) */
         if (d >= 0)
@@ -1591,6 +1882,16 @@ int app_expect(const char *what, int *got)
         *got = set.ble_off;
     else if (!strcmp(what, "dev_known"))     /* a device remembered, to find again */
         *got = set.dev[0] != 0;
+    else if (!strcmp(what, "spk_page"))      /* SEL's list up */
+        *got = ui.spk_page;
+    else if (!strcmp(what, "spk_count"))     /* its entries */
+        *got = spk_count();
+    else if (!strcmp(what, "spk_pick"))
+        *got = ui.spk_pick;
+    else if (!strcmp(what, "spk_out"))       /* the sound goes to the speaker */
+        *got = spk_out();
+    else if (!strcmp(what, "bta_auto"))      /* the last speaker connected again at power-on */
+        *got = set.bta_auto;
     else
         return 0;
     return 1;

@@ -91,7 +91,7 @@ dip of 3–10 dB for 40–220 ms, duller).
 | LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
 | ARP held + K1..K4 | TICKS 25 % (0 = OFF): their level · BUSY 35 %: ghosts, rolls, fills · RAIN 0 % (OFF): the storm's size · PULSE 35 % (0 = OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
 | SELECT | MORPH 20 s (2–120): how long a new key takes |
-| ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO page it picks a Bluetooth device. |
+| ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO or SEL page it picks a device. |
 | PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. |
 | EDIT | Start over: the drone, the memory and the pulse go and the room rings out. Paused, it is instant, so PLAY finds silence. The next key starts afresh. |
 | HOME | The drone lets go; pressed again, the last one returns. |
@@ -100,6 +100,7 @@ dip of 3–10 dB for 40–220 ms, duller).
 | SEQ | New seed for the grain gesture |
 | SAVE | Keep everything across a power cycle (lit while there are unsaved changes). The drone is not kept: power-on is always silent. |
 | GLO | Bluetooth MIDI devices: press to list the ones around (ALGO picks), press again to connect. Connected, GLO lets it go and forgets it. Held a second: Bluetooth off / on. A device you connected is remembered once you SAVE, and found again at power-on or when it drops out. The GLO page also shows CPU % (bottom right). |
+| SEL | Bluetooth audio out: press to list speakers and headphones (the remembered ones first, marked with a dot, then the ones a scan finds; ALGO picks), press again to connect. The sound goes to it and the FM-1's own output is muted; the header shows a blue dot. Connected, SEL lets it go. Held a second on the list: forget the remembered one picked. The last one is connected again at power-on (once you SAVE) and when it drops out, unless you let it go by hand. Expect 150–300 ms from a key to the ear. |
 | ARP | Held: the page above |
 | MASTER | Volume |
 
@@ -113,7 +114,7 @@ Older ones (TMB3) keep the Bluetooth device, seed, octave and tempo.
 Made to read at arm's length on the FM-1's small screen.
 
 - The header is a solid bar: the drone's kind (or TOMBA, PAUSED, FROZEN), the tempo (or CLK), a square on the beat,
-  and a BT dot. It turns ice blue when frozen and grey when paused.
+  a green dot for Bluetooth MIDI and a blue one while a Bluetooth speaker plays. It turns ice blue when frozen and grey when paused.
 - The doorway shows the key in big dots. During a morph the old letter's dots go out and the new one's come in, each
   at its own moment, so the stone re-carves itself over MORPH. The keystone flashes on the beat; sparks drift with
   the grain cloud; the light follows the drone's level (cold blue when frozen).

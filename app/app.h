@@ -15,6 +15,10 @@
 #define APP_BTDEV                            /* Bluetooth MIDI devices (lib/btdev.h): GLO's page */
 #define APP_BLE_AT_BOOT (!tomba_ble_off())   /* Bluetooth at power-on, unless GLO held switched it off (saved) */
 int tomba_ble_off(void);
+/* Bluetooth audio's SBC encoder (AOSP's, bt/br/sbc, in the unity build after this header): its 32-bit path, not the
+ * IPAQ one, whose IDCT inlines 64-bit multiplies beside 16-bit loads (felucca-bsp docs/CPU.md: a register a bit off,
+ * now and then, a crash). Decoded by ffmpeg at bitpool 53 the two measure the same, 51.8 and 51.7 dB SNR. */
+#define SBC_IPAQ_OPT 0
 
 /* the store: the settings, the panel calibration (the platform's) and Bluetooth's address and bonds, at their flash
  * offsets */
