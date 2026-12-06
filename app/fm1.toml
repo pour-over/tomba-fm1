@@ -1,7 +1,7 @@
 # TOMBA-1's build settings (fm1-base tools/build.py)
 name = "TOMBA"
 title = "TOMBA-1"                # the name the installer and firmware.json show (else it falls back to usb_manufacturer)
-id_prefix = "FM-1_17"          # package identity: dev FM-1_1700, releases FM-1_17XXYYZZ (free on The Firmware Hub, 2026-12-05)
+id_prefix = "FM-1_71"          # package identity: dev FM-1_7100, releases FM-1_71XXYYZZ (free on The Firmware Hub, 2026-12-05; FM-1_17 is inside LOOM-8's range)
 usb_manufacturer = "pourover"
 usb_product = "TOMBA FM-1"
 o2 = ["tomba_dsp.c"]           # the engine, compiled apart at -O2
