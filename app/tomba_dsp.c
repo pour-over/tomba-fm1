@@ -1578,7 +1578,10 @@ static void ticks_reset(void)
  * crack when it is close (into the room), then the rumble, rolling in peals for seconds, low and wide. RAIN sets the
  * storm's size; EVOLVE how far it swings between lulls and squalls, SPEED how fast the fronts pass; gusts move it in
  * level, brightness and place. Thunder comes when it pours, and often sets the TICKS off (a surge). While a drone
- * sounds and plays; the room gets a little of it */
+ * sounds and plays. The rain is heard only through the room, all of it, whatever REVERB is; the thunder's rumble
+ * stays dry (the room takes nothing under 300 Hz) and its crack goes into the room */
+#define RN_WET 0.8f                          /* the rain into the room: as loud as 1.1's dry rain (tools/render.c storm) */
+#define TH_ROOM 1.0f                         /* the crack into the room */
 #define RN_NT 6                              /* taps ringing at once */
 #define RN_NB 6                              /* bubbles */
 #define TH_NP 8                              /* a thunder's peals, at most */
@@ -1780,10 +1783,9 @@ static inline void rain_tick(float *l, float *r)
             tl += y * rn_b[k].gl;
             tr += y * rn_b[k].gr;
         }
-    sl = 0.3f * ol + 0.5f * tl;
-    sr = 0.3f * orr + 0.5f * tr;
-    ol += tl;
-    orr += tr;
+    sl = RN_WET * (ol + tl);                 /* the rain: all of it into the room, none dry */
+    sr = RN_WET * (orr + tr);
+    ol = orr = 0.0f;
     if (th_on) {                             /* the thunder: low and wide, a growl over it; the crack into the room */
         float cn = rbip(), a = 0.6f * cn + 0.4f * rbip(), b = 0.6f * cn + 0.4f * rbip(), ya, yb;
         th_env += th_denv;
@@ -1799,10 +1801,8 @@ static inline void rain_tick(float *l, float *r)
             float x = rbip() * (rrnd() < 0.25f ? 1.0f : 0.15f), y = (x - th_cx) * th_crack * TH_CRACK * rn_gate;
             th_cx = x;
             th_crack *= th_ck;
-            ol += 0.5f * y * (1.0f - 0.5f * th_pan);
-            orr += 0.5f * y * (1.0f + 0.5f * th_pan);
-            sl += y;
-            sr += y;
+            sl += TH_ROOM * y * (1.0f - 0.5f * th_pan);
+            sr += TH_ROOM * y * (1.0f + 0.5f * th_pan);
         }
     }
     *l += ol;
@@ -2098,15 +2098,17 @@ static void engine_tick(float *ol, float *orr)
     dg = g_dir * g_ddir;
     sl = (pl * g_lin + cl * g_grn) * PAD_TRIM + dl * pump_g * dg;
     sr = (pr * g_lin + cr * g_grn) * PAD_TRIM + dr * pump_g * dg;
-    /* the vault, fed nothing under 300 Hz: the room rings bright and stays out of the low end */
+    /* the vault, fed nothing under 300 Hz: the room rings bright and stays out of the low end. REVERB is the drone's
+     * send into it and the room comes back whole (the same mix as a wet/dry crossfade, the room linear), so the rain
+     * goes in at its own level, all of it, whatever REVERB is. Turned down, REVERB lets the room ring out */
+    b = g_mix;
     {
         float vl = bq_run(&vin2, 0, bq_run(&vin1, 0, sl)), vr = bq_run(&vin2, 1, bq_run(&vin1, 1, sr));
-        vault_tick(vl + rn_sl, vr + rn_sr, &wl, &wr);   /* (and a little of the rain) */
+        vault_tick(vl * b + rn_sl, vr * b + rn_sr, &wl, &wr);
     }
-    TB_PROBE(sl, sr, wl, wr);
-    b = g_mix;
-    ml = sl * (1.0f - b) + wl * b;
-    mr = sr * (1.0f - b) + wr * b;
+    TB_PROBE(sl * b, sr * b, wl, wr);        /* (the room's own gain: what went in, what came out) */
+    ml = sl * (1.0f - b) + wl;
+    mr = sr * (1.0f - b) + wr;
     /* the compressor, stereo-linked, its gain computed every 4 samples. It listens as if the pump were not there
      * (what the pump took from the dry drone, added back): else it would swell back every duck */
     dg *= (1.0f - pump_g) * (1.0f - b);

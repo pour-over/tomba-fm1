@@ -382,9 +382,9 @@ int main(int argc, char **argv)
         int c;
         uint32_t f;
         clock_t t0;
-        double base_us, full_us;
+        double base_us, full_us, floor_ss = 0;
         defaults(0);
-        printf("storm: the rain alone (no thunder), 20 s at each size\n");
+        printf("storm: the rain alone (no thunder), 20 s at each size: what goes into the room\n");
         for (c = 0; c < 3; c++) {
             double ss = 0;
             float pk = 0;
@@ -400,11 +400,50 @@ int main(int argc, char **argv)
                 if (f % BLK == 0)
                     rain_block();
                 rain_tick(&l, &r);
+                l = rn_sl;                       /* (the rain is heard only through the room) */
+                r = rn_sr;
                 ss += (double)l * l + (double)r * r;
                 if (fabsf(l) > pk) pk = fabsf(l);
                 if (fabsf(r) > pk) pk = fabsf(r);
             }
             printf("  RAIN storm %3d %%: rms %6.1f dBFS  peak %6.1f dBFS\n", (int)(S[c] * 100), db(sqrt(ss / (2.0 * f))), db(pk));
+        }
+        printf("storm: the rain as heard, the whole engine (the drone at level 0, then at 100 %%), 20 s at each size;\n"
+               "  REVERB 25 %% and 0. Rain alone: the total less the floor (RAIN 0 %%: TICKS and PULSE)\n");
+        for (c = 0; c < 12; c++) {               /* 0 % first: the floor; then REVERB 0, where the rain stays; the drone */
+            float s = c % 4 ? S[c % 4 - 1] : 0.0f, pk = 0;
+            double ss = 0, gr = 0;
+            uint32_t k, nb = 0;
+            defaults(0);
+            if (c >= 4) {
+                tb_macros_t m = {0.89f, 0.71f, 1.62f, 0.0f, 14.0f};
+                tb_set(&m);
+            }
+            if (c < 8)
+                tb_set_drone_level(0.0f);
+            tb_set_evolve(0.0f);
+            tb_set_rain(s);
+            tb_note_on(57, 0.8f);
+            for (k = 0; k < 8u * 44100u / 256u; k++)
+                tb_render(buf, 256);
+            rn_gap = 1000000000u;
+            rn_s = rn_st = s;
+            for (k = 0; k < 20u * 44100u / 256u; k++, nb++) {
+                uint32_t i;
+                rn_gap = 1000000000u;
+                tb_render(buf, 256);
+                for (i = 0; i < 512u; i++) {
+                    ss += (double)buf[i] * buf[i];
+                    if (fabsf(buf[i]) > pk) pk = fabsf(buf[i]);
+                }
+                gr += lim_gr;
+            }
+            if (c % 4 == 0)
+                floor_ss = ss / (512.0 * nb);
+            printf("  %s REVERB %2d %%, RAIN %3d %%: rms %6.1f dBFS  peak %6.1f dBFS  the rain %6.1f dBFS  the compressor"
+                   " %+5.1f dB\n", c >= 8 ? "drone" : "     ", c >= 4 && c < 8 ? 0 : 25, (int)(s * 100),
+                   db(sqrt(ss / (512.0 * nb))), db(pk), c % 4 ? db(sqrt(fmax(ss / (512.0 * nb) - floor_ss, 1e-30))) : -240.0,
+                   gr / nb);
         }
         for (c = 0; c < 6; c++) {                /* thunder, near to far */
             double ss = 0;

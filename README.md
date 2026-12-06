@@ -39,10 +39,10 @@ keys ─► the key center ─► drone (OPEN FIFTH: 4 triangles + 1 sine, up to
         EVOLVE: each voice's level, lowpass, pan and a few cents of pitch drift; now and then a voice is traded
 drone ─┬───────────────────────────────────────────────────────────────────────────► linear ("now")
        └─► MEMORY 7 s loop @ 11 kHz ─► grain cloud (mulberry32, seed 7840)
-linear ⊕ cloud (CLOUD) ─┬─► dry ──────────────────────────────────────────────────────┐
-                        └─► HPF 300 Hz (24 dB/oct) ─► VAULT (8-line FDN, RT60 14 s) ×REVERB ┤
+linear ⊕ cloud (CLOUD) ─┬─► dry ×(1 − REVERB) ───────────────────────────────────────────────┐
+                        └─► HPF 300 Hz (24 dB/oct) ×REVERB ⊕ RAIN ─► VAULT (8-line FDN, RT60 14 s) ┤
   compressor (+7 dB makeup) ─► ping-pong DELAY (L at T, R at 2T; LP 4.5 kHz, HP 150 Hz in the loop)
-  ⊕ TICKS (dry; their rolls and fills also into the DELAY) ⊕ RAIN (dry; a little into the VAULT) ⊕ PULSE (sine kick, LP 110 Hz)
+  ⊕ TICKS (dry; their rolls and fills also into the DELAY) ⊕ thunder's rumble (dry) ⊕ PULSE (sine kick, LP 110 Hz)
   ─► FILTER (LP .. OPEN .. HP) ─► TAPE (wow, flutter, saturation, LP) ─► speaker HPF 200 Hz (nothing in the jack only)
   ─► limiter (1.5 ms lookahead; −5 dBFS headphones, −6 dBFS speaker) ─► out
 ```
@@ -71,7 +71,10 @@ dies), and thunder: up to 2.5 strikes a minute once it pours, 18 s apart at leas
 room, then 3–8 peals of low noise (a lowpass at 70–300 Hz and a growl at 180–500 Hz) rolling over several seconds.
 The storm moves in fronts every 20–70 s: a lull, steady rain or a squall, as far from RAIN as EVOLVE lets it, as fast
 as SPEED; gusts move its level, brightness and balance. With RAIN up, some of the ticks become water drops. The rain
-has its own random numbers, so the drone's weather is the same with or without it.
+is heard only through the room, 100 % wet, at the same level whatever REVERB is (and as loud as 1.1's dry rain:
+−35, −28 and −21 dBFS RMS at 20, 50 and 100 %); the thunder's rumble stays dry, since the room takes nothing under
+300 Hz, and its crack goes into the room. The rain has its own random numbers, so the drone's weather is the same with
+or without it.
 
 TAPE: a modulated delay (6.8 ms at 0; wow at 0.4–0.7 Hz, a drift, flutter at 6.3 and 10.7 Hz, up to about ±25 cents
 at full), a cubic saturator, a one-pole lowpass from 9.8 kHz down to 3.2 kHz, and past 45 % a dropout now and then (a
@@ -83,7 +86,7 @@ dip of 3–10 dB for 40–220 ms, duller).
 | --- | --- |
 | Keys | Every key is the key. The first starts the drone (paused or frozen, it plays). Another key morphs the drone to it over MORPH. The drone's own key lets it go (over 1.5 × SWELL); the next key starts a new one (over SWELL). The drone's key stays lit. F3–G5, OCT−/OCT+ ±2 octaves. |
 | K1 | FILTER: LP 3.0K at power-on. Left closes the lowpass toward 60 Hz; right opens it, stops at OPEN, then becomes a highpass rising to 1.2 kHz. |
-| K2 | REVERB wet 25 % (0 = OFF) |
+| K2 | REVERB wet 25 % (0 = OFF): the drone's send into the room, the room returned whole, so turned down it rings out. The rain goes into the room at its own level whatever REVERB is |
 | K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
 | K4 | TAPE 0 % (OFF): wow, flutter, saturation, a darker top; dropouts past 45 % |
 | FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · GLITCH 40 % (0 = OFF): how many ticks stutter, zap or crush |

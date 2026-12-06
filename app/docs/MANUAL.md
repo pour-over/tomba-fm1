@@ -55,7 +55,8 @@ TOMBA-1 is silent when you switch it on.
   plinking into water. It moves like weather. Fronts pass every half minute or so, from a lull to steady rain to a
   squall, and EVOLVE sets how far they swing. Once it pours, thunder rolls in, sometimes close with a crack. Thunder
   usually sets off a surge in the ticks. They drop out, build back from nothing over a few bars into a big groove,
-  then die away slowly. With RAIN up, some of the ticks turn into water drops too.
+  then die away slowly. With RAIN up, some of the ticks turn into water drops too. The rain is always in the room,
+  whatever REVERB is set to.
 - **Turn TAPE (K4).** Everything goes onto a worn tape. A little gives a slow waver in pitch and softer peaks.
   More gives a stronger wow and flutter and a darker top. Past half, the tape now and then lifts off the head for a
   moment.
@@ -91,7 +92,7 @@ bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START O
 | --- | --- |
 | Keys | The first key starts the drone. Another key moves it there over MORPH. The drone's key lets it go. OCT− and OCT+ shift the keys by up to two octaves. |
 | K1 | FILTER. Left is a lowpass (LP 3.0K at power-on). The middle is OPEN. Right is a highpass up to 1.2 kHz. |
-| K2 | REVERB: how much of the room you hear (25 % at power-on) |
+| K2 | REVERB: how much of the drone goes into the room (25 % at power-on). Turned down, the room rings out. |
 | K3 | EVOLVE: how far the parts drift and how often one is traded (50 %) |
 | K4 | TAPE: wow, flutter, saturation and a darker top (off at power-on) |
 | FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · GLITCH (how many ticks stutter, zap or crush; 40 %) |
