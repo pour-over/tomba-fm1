@@ -27,10 +27,8 @@ write, but M-VAVE's firmware may not find them again after another firmware has 
 
 ## Back to M-VAVE's firmware
 
-Use **M-UPGRADE**, M-VAVE's updater (www.m-vave.com/download), with the MKE-P37's firmware, or install M-VAVE's
-`MKE-P37_015.fwsc` over TOMBA-1 with the tool above (`--port Felucca`): TOMBA-1's update entry hands it to M-VAVE's
-own loader, which writes it. To install another firmware, use its installer: TOMBA-1 takes any package for the
-MKE-P37.
+Use **M-UPGRADE**, M-VAVE's updater (www.m-vave.com/download), with the MKE-P37's firmware. To install another
+firmware, use its installer: TOMBA-1 takes any package for the MKE-P37 that has its own update loader.
 
 If the keyboard won't start: the boot head and the chip's own update mode are never written, so M-UPGRADE's
 recovery mode can still put M-VAVE's firmware back.
@@ -61,9 +59,10 @@ MKE-P37"). Bluetooth is off in this build: GLOBE and BT do nothing. The pads sta
 
 ## How it was tested
 
-On an EROK MKE-P37 (flash chip EB6014): installed over DUELL through the chip's update mode, then updated by itself
-over USB-MIDI; back to M-VAVE's V015 from TOMBA-1 with `fm1_install.py`, and TOMBA-1 1.3.1 installed from V015 the
-same way. A key sent over MIDI starts the drone, heard on the keyboard's USB audio.
+On an EROK MKE-P37 (flash chip EB6014), 2026-12-10: installed over DUELL through the chip's update mode, after a
+backup of the whole flash; then updated by itself over USB-MIDI (`fm1_install.py --port Felucca`). A key sent over
+MIDI starts the drone, heard on the keyboard's USB audio, and the keys send their notes. Not tested yet: the install
+from M-VAVE's V015 (the same update entry DUELL's MKE-P37 package installs through) and the way back to V015.
 
 ## Licence
 

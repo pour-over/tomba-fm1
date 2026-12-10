@@ -14,8 +14,10 @@ This is version {{VERSION}}. You install it at your own risk, and the installer 
 - [Try it in the browser](emu/). Play it right here, with sound. It runs the same code as the FM-1.
 - [Install](install/) it from Chrome or Edge, with the FM-1 connected by USB.
 - The [Manual](manual/) explains the controls and the screen.
+- On EROK's MKE-P37 keyboard it runs in place of the keyboard's own firmware: [install it there](mke/) from Chrome or
+  Edge, and read the [MKE-P37 guide](https://github.com/pour-over/tomba-fm1/blob/main/docs/MKE-P37.md).
 - [Download {{PKG}}](firmware/{{PKG}}) to use the command-line installer: `python3 tools/fm1_install.py {{PKG}}`.
-- The [Source](https://github.com/pour-over/tomba-fm1) is under MPL-2.0. It's built on fm1-base and felucca-bsp,
+- The [Source](https://github.com/pour-over/tomba-fm1) is under MPL-2.0 (the MKE-P37 package as a whole: GPL-3.0). It's built on fm1-base and felucca-bsp,
   which come from Felucca by Leo Kuroshita, Hügelton Instruments.
 
-M-VAVE and FM-1 are trademarks of their owners. TOMBA-1 is not affiliated with M-VAVE.
+M-VAVE, FM-1, SMK-37, EROK and MKE-P37 are trademarks of their owners. TOMBA-1 is not affiliated with M-VAVE.
