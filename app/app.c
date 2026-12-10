@@ -34,6 +34,8 @@
  *           then a scan's; ALGO picks one); again, connect it: the sound goes there and the FM-1's own output is
  *           muted. Connected, again lets it go. Held a second on the list: forget the remembered one picked. The last
  *           one is connected again at power-on (SAVE keeps that) and when it drops out, unless let go by hand.
+ *   A 37-key keyboard (M-VAVE's SMK-37 Pro and its kind): its faders, encoders, pads and wheels (kb_take). Any pitch
+ *           wheel is INTENSITY, any mod wheel CLOUD.
  *   The screen: a doorway with the key in it in big dots, a flame for each part of the drone with its note under it.
  *   Whatever you touch fills the screen for a moment, large. The speaker: with nothing in the headphone jack and no
  *   computer recording over USB, nothing under ~200 Hz goes to it (fm1.toml headphones = true, usb_audio_channels). */
@@ -159,13 +161,20 @@ static int settings_ok(void)
            set.ble_off <= 1u && set.dev[20] == 0;
 }
 
+/* INTENSITY (any pitch wheel): 0 the patch as set; up, more of everything to come (ticks, rain and thunder, the
+ * pulse, EVOLVE's changes sooner and bigger); down, less (the ticks go first, then the pulse and the rain; less room,
+ * echo and cloud; EVOLVE stiller). Eased (kb_frame); never saved: the settings stay as they are */
+static float inten;
+static float more(float v, float to, float up) { return v < to ? v + (to - v) * up : v; }   /* toward TO, never down */
+static float less(float dn, float by) { return dn * by < 1.0f ? 1.0f - dn * by : 0.0f; }
 static void push_macros(void)
 {
     tb_macros_t m;
-    m.strength = set.strength;
+    float up = inten > 0.0f ? inten : 0.0f, dn = inten < 0.0f ? -inten : 0.0f;
+    m.strength = more(set.strength, 0.95f, up) * less(dn, 0.6f);
     m.structure = set.structure;
     m.timbre = set.timbre;
-    m.breath = set.reverb;
+    m.breath = more(set.reverb, 0.35f, up) * less(dn, 0.75f);
     m.decay = set.decay;
     tb_set(&m);
     tb_set_filter(set.filter);
@@ -174,13 +183,14 @@ static void push_macros(void)
     tb_set_drone_level(set.drone_lvl);
     tb_set_keys(TB_KEYS_CENTER);
     tb_set_morph(set.morph, set.swell, fade_of(set.swell));
-    tb_set_evolve(set.evolve);
-    tb_set_evolve_speed(set.speed);
+    tb_set_evolve(more(set.evolve, 0.9f, up) * less(dn, 0.8f));
+    tb_set_evolve_speed(set.speed * (1.0f + up) / (1.0f + dn));
     tb_set_pump(0.0f, set.tempo, 0, 0.6f);   /* (no pump: the tempo for the pulse and the echo) */
-    tb_set_delay(set.delay, FEEDBACK, set.div);
-    tb_set_pulse(set.pulse);
-    tb_set_ticks(set.ticks, set.busy, set.glitch);
-    tb_set_rain(set.rain);
+    tb_set_delay(set.delay * less(dn, 0.6f), FEEDBACK, set.div);
+    tb_set_pulse(more(set.pulse, 0.4f, up) * less(dn, 1.5f));
+    tb_set_ticks(more(set.ticks, 0.5f, up) * less(dn, 2.0f), more(set.busy, 0.75f, up) * less(dn, 0.5f),
+                 more(set.glitch, 0.6f, up) * less(dn, 1.0f));
+    tb_set_rain(more(set.rain, 0.7f, up) * less(dn, 1.5f));
     tb_set_tape(set.tape);
 }
 
@@ -270,12 +280,62 @@ void app_init(void)
 static float fbuf[2u * APP_BLOCK];
 static float gain_now;
 
-static void midi_in(void)                    /* audio interrupt: the packets that came in (notes, clock) */
+/* A 37-key keyboard with pads, encoders and faders: M-VAVE's SMK-37 Pro and its kind (EROK's MKE-P37), as they come,
+ * on their first knob and fader bank. Its keys (channel 1) set the drone as the FM-1's do. Taken here, in the audio
+ * interrupt, and acted on in the frame (kb_frame): the 8 encoders, CC 48..55 on channel 6 (FILTER, EVOLVE, SPEED,
+ * TAPE, DECAY, DELAY, BUSY, GLITCH); the 4 faders, CC 64..67 on channel 1 (REVERB, TICKS, PULSE, RAIN); the mod
+ * wheel, CC 1 (CLOUD); any pitch wheel (INTENSITY); the 16 pads, notes 36..51 on channel 10 (kb_pad). The faders are
+ * taken once one has said a value between its ends (a sustain pedal says 0 or 127 on CC 64) or the rest of the
+ * keyboard was seen; the pads once it was seen (before, channel 10's notes are notes). The encoders send a count
+ * 0..127 and take one back: TOMBA-1 sends its settings to them (kb_frame), so a turn goes on from the setting */
+enum { KB_ENC = 0, KB_FAD = 8, KB_MOD = 12, KB_N = 13, KB_PADS = 16 };
+static volatile uint8_t kb_val[KB_N], kb_seq[KB_N];   /* the interrupt's: each control's last value, and a count */
+static volatile uint8_t kb_pad_vel[KB_PADS], kb_pad_seq[KB_PADS];
+static volatile uint16_t kb_wheel = 8192u;
+static volatile uint8_t kb_wheel_seq, kb_known;       /* the keyboard seen: an encoder, the mod wheel, a fader */
+
+static int kb_take(uint8_t st, uint8_t d1, uint8_t d2)   /* 1: one of the keyboard's controls (not for the engine) */
+{
+    uint8_t ch = st & 0x0Fu, ty = st & 0xF0u;
+    int i = -1;
+    if (ty == 0xE0u) {                       /* a pitch wheel, any channel: INTENSITY */
+        kb_wheel = (uint16_t)(d1 | d2 << 7);
+        kb_wheel_seq++;
+        return 1;
+    }
+    if (ty == 0xB0u) {
+        if (ch == 5u && d1 >= 48u && d1 <= 55u)
+            i = KB_ENC + d1 - 48;
+        else if (ch == 0u && d1 >= 64u && d1 <= 67u && (kb_known || (d2 && d2 < 127u)))
+            i = KB_FAD + d1 - 64;
+        else if (d1 == 1u)
+            i = KB_MOD;
+        if (i < 0)
+            return 0;
+        kb_val[i] = d2;
+        kb_seq[i]++;
+        kb_known = 1;
+        return 1;
+    }
+    if (ch == 9u && kb_known && (ty == 0x90u || ty == 0x80u || ty == 0xA0u || ty == 0xD0u)) {   /* the pads */
+        if (ty == 0x90u && d2 && d1 >= 36u && d1 <= 51u) {
+            kb_pad_vel[d1 - 36u] = d2;
+            kb_pad_seq[d1 - 36u]++;
+        }
+        return 1;                            /* (their releases and pressure: nothing) */
+    }
+    return 0;
+}
+
+static void midi_in(void)                    /* audio interrupt: the packets that came in (notes, clock; the keyboard) */
 {
     uint32_t pkt;
     int port;
-    while (plat_midi_in(&pkt, &port))
-        tb_midi((uint8_t)(pkt >> 8), (uint8_t)(pkt >> 16), (uint8_t)(pkt >> 24));
+    while (plat_midi_in(&pkt, &port)) {
+        uint8_t st = (uint8_t)(pkt >> 8), d1 = (uint8_t)(pkt >> 16), d2 = (uint8_t)(pkt >> 24);
+        if (!kb_take(st, d1, d2))
+            tb_midi(st, d1, d2);
+    }
 }
 
 /* a computer recording the FM-1 over USB (fm1.toml usb_audio_channels = 4: plat_usb_ch answers only while one
@@ -610,9 +670,9 @@ static float stepx(float v, int32_t e, float ratio, float lo, float hi)   /* mul
 }
 #define EIGHTH_OCT 1.0905077f                /* a step of 2^(1/8) */
 
+static void knob_shown(int32_t k);
 static void knob_turn(int32_t k, int32_t e)
 {
-    char t[12];
     switch (k) {
     case K_FILTER: {                         /* crossing the middle, it stops at OPEN */
         float was = set.filter;
@@ -644,6 +704,12 @@ static void knob_turn(int32_t k, int32_t e)
     case K_MORPH: set.morph = stepx(set.morph, e, EIGHTH_OCT, 2, 120); break;
     default: set.tempo = stepf(set.tempo, e, 1.0f, 40, 200); break;
     }
+    knob_shown(k);
+}
+
+static void knob_shown(int32_t k)            /* a setting changed: to the engine, and the screen shows it, large */
+{
+    char t[12];
     push_macros();
     set_dirty = 1;
     ui.params_dirty = 1;
@@ -664,6 +730,228 @@ static void summon(void)                     /* Tomba: summoning a drone thaws t
     if (!tb_playing())
         tb_play(1);
     ui.params_dirty = 1;
+}
+
+/* ------------------------------------------------------------------------- the buttons (and the pads) --- */
+static void act_play(void)                   /* PLAY: the transport outranks the freeze */
+{
+    if (tb_frozen()) {
+        tb_freeze(0);
+        tb_play(1);
+    } else {
+        tb_play(!tb_playing());
+    }
+    app_say(tb_playing() ? "PLAYING" : "PAUSED", tb_playing() ? "" : "THE ROOM RINGS OUT");
+}
+static void act_freeze(void)                 /* REC: nothing to freeze while paused */
+{
+    if (!tb_playing() && !tb_frozen()) {
+        app_say("PAUSED", "NOTHING TO FREEZE");
+    } else {
+        tb_freeze(!tb_frozen());
+        app_say(tb_frozen() ? "FROZEN" : "THAWED", tb_frozen() ? "FOREVER" : "");
+    }
+}
+static void act_seed(void)                   /* SEQ: a new seed for the grain gesture */
+{
+    char t[12];
+    set.seed = (plat_ms() * 2654435761u ^ set.seed * 40503u) % 10000u;
+    tb_reseed(set.seed);
+    set_dirty = 1;
+    int_text((int32_t)set.seed, t);
+    app_say("SEED", t);
+}
+static void act_home(void)                   /* HOME: the drone lets go; pressed again, it returns */
+{
+    if (tb_drone_note() >= 0) {
+        tb_drone_let_go();
+        app_say("LET GO", "");
+    } else if (ui.had_drone) {
+        summon();
+        tb_drone_again();
+        app_say("BACK", DRONE_NAME[set.drone]);
+    } else {
+        app_say("DRONE", "PLAY A KEY");
+    }
+}
+static void act_start_over(void)             /* EDIT: all of it goes, the room rings out */
+{
+    if (tb_frozen())
+        tb_freeze(0);
+    tb_start_over();
+    app_say("START OVER", "");
+}
+static void act_save(void)
+{
+    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+        set_dirty = 0;
+        app_say("SAVED", "");
+    } else {
+        app_say("SAVE", "FAILED");
+    }
+}
+static void drone_pick(uint32_t kind)        /* PRESET: the drone's kind (a sounding one morphs into it) */
+{
+    set.drone = (uint8_t)kind;
+    set_dirty = 1;
+    if (tb_drone_note() >= 0)
+        summon();
+    tb_drone_shape(set.drone);
+    app_say("DRONE", DRONE_NAME[set.drone]);
+}
+
+/* -------------------------------------------------------------------------------- the keyboard (kb_take) --- */
+static const uint8_t KB_KNOB[KB_N] = {K_FILTER, K_EVOLVE, K_SPEED, K_TAPE, K_DECAY, K_DELAY, K_BUSY, K_GLITCH,
+                                      K_REVERB, K_TICKS, K_PULSE, K_RAIN, K_CLOUD};
+static struct {
+    uint8_t seq[KB_N], pad_seq[KB_PADS], wheel_seq;   /* the interrupt's counts, as last taken */
+    uint8_t at[8];                           /* each encoder's count, as far as we know (0xFF: not known) */
+    uint8_t shown[8];                        /* the setting it was last given or gave, 0..127 (0xFF: send it) */
+    uint8_t top;                             /* INTENSITY at the top (its thunder fired) */
+    int8_t said;                             /* INTENSITY last shown, in tens */
+    float want;                              /* where the pitch wheel is, -1..1 */
+    uint32_t tap_at, tap_ms, tap_n;          /* TAP TEMPO */
+} kb;
+
+static float ex2(float y)                    /* 2^y for |y| < 8 (a cubic for the fraction: 1e-4) */
+{
+    int32_t i = (int32_t)(y + 8.0f) - 8;
+    float f = y - (float)i, r = 1.0f + f * (0.6960656f + f * (0.2244399f + f * 0.0794945f));
+    for (; i > 0; i--)
+        r *= 2.0f;
+    for (; i < 0; i++)
+        r *= 0.5f;
+    return r;
+}
+static uint32_t knob_cc(int32_t k)           /* a setting as an encoder's count, 0..127 (the FILTER: 64 is open) */
+{
+    if (k == K_FILTER)
+        return (uint32_t)(set.filter >= 0.0f ? 64.5f + 63.0f * set.filter : 64.5f + 64.0f * set.filter);
+    return (uint32_t)(knob_norm(k) * 127.0f + 0.5f);
+}
+static void knob_from_cc(int32_t k, uint32_t v)   /* a count to the setting: knob_cc's inverse */
+{
+    float x = (float)v / 127.0f;
+    switch (k) {
+    case K_FILTER: set.filter = v >= 64u ? (float)(v - 64u) / 63.0f : -(float)(64u - v) / 64.0f; break;
+    case K_EVOLVE: set.evolve = x; break;
+    case K_SPEED: set.speed = ex2(4.0f * x - 2.0f); break;   /* 0.25..4, 1 in the middle */
+    case K_TAPE: set.tape = x; break;
+    case K_DECAY: set.decay = 4.0f + 26.0f * x; break;
+    case K_DELAY: set.delay = x; break;
+    case K_BUSY: set.busy = x; break;
+    case K_GLITCH: set.glitch = x; break;
+    case K_REVERB: set.reverb = x; break;
+    case K_TICKS: set.ticks = x; break;
+    case K_PULSE: set.pulse = x; break;
+    case K_RAIN: set.rain = x; break;
+    default: set.strength = x; break;        /* K_CLOUD */
+    }
+    knob_shown(k);
+}
+
+static void tap_tempo(void)                  /* TAP: the tempo from the last taps (a first tap, or a pause, starts over) */
+{
+    uint32_t now = plat_ms(), d = now - kb.tap_at;
+    kb.tap_at = now;
+    if (d < 290u || d > 1600u) {
+        kb.tap_n = 0;
+        app_say("TAP", "AGAIN");
+        return;
+    }
+    kb.tap_ms = kb.tap_n ? (kb.tap_ms + d) / 2u : d;
+    kb.tap_n++;
+    set.tempo = (float)(uint32_t)(60000.0f / (float)kb.tap_ms + 0.5f);
+    set.tempo = set.tempo < 40.0f ? 40.0f : set.tempo > 200.0f ? 200.0f : set.tempo;
+    knob_shown(K_TEMPO);
+}
+
+/* the pads, as they lie: top row 40 41 42 43 | 48 49 50 51, bottom row 36 37 38 39 | 44 45 46 47 */
+static void kb_pad(uint32_t note, uint32_t vel)
+{
+    switch (note) {
+    case 36: act_play(); break;
+    case 37: act_freeze(); break;
+    case 38: act_home(); break;
+    case 39: act_start_over(); break;
+    case 40: case 41: case 42: case 43: drone_pick(note - 40u); break;   /* OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER */
+    case 44:                                 /* THUNDER: a hard hit is overhead */
+        tb_thunder((float)vel / 127.0f);
+        app_say("THUNDER", vel >= 96u ? "OVERHEAD" : vel >= 48u ? "NEAR" : "FAR");
+        break;
+    case 45: act_seed(); break;
+    case 46: tap_tempo(); break;
+    case 47: act_save(); break;
+    default:                                 /* 48..51: the echo, 1/16 1/8 3/16 1/4 */
+        set.div = (uint8_t)(TB_DIV_SIXTEENTH - (note - 48u));
+        knob_shown(K_TIME);
+        break;
+    }
+}
+
+static void kb_frame(void)
+{
+    uint32_t i, j;
+    uint8_t s;
+    float was = inten;
+    for (i = 0; i < KB_N; i++) {
+        uint32_t v;
+        if ((s = kb_seq[i]) == kb.seq[i])
+            continue;
+        kb.seq[i] = s;
+        v = kb_val[i];
+        if (i < 8u) {                        /* an encoder: a count far from where it was is one out of step (the
+                                              * first turn, the keyboard restarted): they are all given the settings */
+            if (kb.at[i] == 0xFFu || v > kb.at[i] + 4u || v + 4u < kb.at[i]) {
+                for (j = 0; j < 8u; j++)
+                    kb.shown[j] = 0xFFu;
+                continue;
+            }
+            kb.at[i] = (uint8_t)v;
+        }
+        knob_from_cc(KB_KNOB[i], v);
+        if (i < 8u)
+            kb.shown[i] = (uint8_t)knob_cc(KB_KNOB[i]);
+    }
+    if (kb_known)                            /* the encoders follow the settings, whatever moved them */
+        for (i = 0; i < 8u; i++) {
+            uint32_t c = knob_cc(KB_KNOB[i]);
+            if (c != kb.shown[i]) {
+                plat_midi_send(0x0Bu | 0xB5u << 8 | (48u + i) << 16 | c << 24, TO_USB | TO_BLE);
+                kb.shown[i] = kb.at[i] = (uint8_t)c;
+            }
+        }
+    for (i = 0; i < KB_PADS; i++)
+        if ((s = kb_pad_seq[i]) != kb.pad_seq[i]) {
+            kb.pad_seq[i] = s;
+            kb_pad(36u + i, kb_pad_vel[i]);
+        }
+    if ((s = kb_wheel_seq) != kb.wheel_seq) {   /* INTENSITY: where the wheel is (a little either side of the middle is
+                                                 * the middle) */
+        float x = ((float)kb_wheel - 8192.0f) / (kb_wheel >= 8192u ? 8191.0f : 8192.0f);
+        int32_t ten;
+        kb.wheel_seq = s;
+        kb.want = x > -0.04f && x < 0.04f ? 0.0f : x;
+        if (kb.want >= 0.95f && !kb.top) {   /* all the way up: thunder now */
+            kb.top = 1;
+            tb_thunder(0.8f);
+        } else if (kb.want < 0.8f) {
+            kb.top = 0;
+        }
+        ten = (int32_t)(kb.want * 10.0f + (kb.want < 0.0f ? -0.5f : 0.5f));
+        if (ten != kb.said) {
+            char t[8];
+            kb.said = (int8_t)ten;
+            t[0] = ten > 0 ? '+' : '-';
+            int_text(ten < 0 ? -ten * 10 : ten * 10, t + 1);
+            app_say("INTENSITY", ten ? t : "THE PATCH");
+        }
+    }
+    inten += (kb.want - inten) * 0.02f;      /* eased: most of the way in 2.5 s, there in 4.5 */
+    if (inten - kb.want < 0.005f && kb.want - inten < 0.005f)
+        inten = kb.want;
+    if (inten != was)
+        push_macros();
 }
 
 /* ---------------------------------------------------------------------------------- Bluetooth audio --- */
@@ -1026,43 +1314,17 @@ static void input(void)
         if (!(btn & bit) || (ui.btn & bit))
             continue;
         switch (k) {
-        case B_PLAY:                         /* the transport outranks the freeze */
-            if (tb_frozen()) {
-                tb_freeze(0);
-                tb_play(1);
-            } else {
-                tb_play(!tb_playing());
-            }
-            app_say(tb_playing() ? "PLAYING" : "PAUSED", tb_playing() ? "" : "THE ROOM RINGS OUT");
+        case B_PLAY:
+            act_play();
             break;
-        case B_REC:                          /* nothing to freeze while paused */
-            if (!tb_playing() && !tb_frozen()) {
-                app_say("PAUSED", "NOTHING TO FREEZE");
-            } else {
-                tb_freeze(!tb_frozen());
-                app_say(tb_frozen() ? "FROZEN" : "THAWED", tb_frozen() ? "FOREVER" : "");
-            }
+        case B_REC:
+            act_freeze();
             break;
-        case B_SEQ: {
-            char t[12];
-            set.seed = (plat_ms() * 2654435761u ^ set.seed * 40503u) % 10000u;
-            tb_reseed(set.seed);
-            set_dirty = 1;
-            int_text((int32_t)set.seed, t);
-            app_say("SEED", t);
+        case B_SEQ:
+            act_seed();
             break;
-        }
-        case B_HOME:                         /* the drone lets go; pressed again, it returns */
-            if (tb_drone_note() >= 0) {
-                tb_drone_let_go();
-                app_say("LET GO", "");
-            } else if (ui.had_drone) {
-                summon();
-                tb_drone_again();
-                app_say("BACK", DRONE_NAME[set.drone]);
-            } else {
-                app_say("DRONE", "PLAY A KEY");
-            }
+        case B_HOME:
+            act_home();
             break;
         case B_OCTDN:
         case B_OCTUP: {
@@ -1078,11 +1340,8 @@ static void input(void)
             }
             break;
         }
-        case B_EDIT:                         /* start over: all of it goes, the room rings out */
-            if (tb_frozen())
-                tb_freeze(0);
-            tb_start_over();
-            app_say("START OVER", "");
+        case B_EDIT:
+            act_start_over();
             break;
         case B_GLO:                          /* acted on at release; held a second, Bluetooth off / on */
             if (FM1B_BLE)
@@ -1093,12 +1352,7 @@ static void input(void)
                 ui.sel_t = plat_ms() | 1u;
             break;
         case B_SAVE:
-            if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
-                set_dirty = 0;
-                app_say("SAVED", "");
-            } else {
-                app_say("SAVE", "FAILED");
-            }
+            act_save();
             break;
         default:
             break;
@@ -1134,14 +1388,8 @@ static void input(void)
             knob_turn((int32_t)k + 4 * ui.page, e);
     if ((e = plat_enc(EN_SELECT)) != 0)      /* MORPH */
         knob_turn(K_MORPH, e);
-    if ((e = plat_enc(EN_PRESET)) != 0) {    /* the drone's kind: a sounding one morphs into it */
-        set.drone = (uint8_t)((set.drone + (uint32_t)(e % TB_DRONE_NONE + TB_DRONE_NONE)) % TB_DRONE_NONE);
-        set_dirty = 1;
-        if (tb_drone_note() >= 0)
-            summon();
-        tb_drone_shape(set.drone);
-        app_say("DRONE", DRONE_NAME[set.drone]);
-    }
+    if ((e = plat_enc(EN_PRESET)) != 0)      /* the drone's kind */
+        drone_pick((uint32_t)(set.drone + (uint32_t)(e % TB_DRONE_NONE + TB_DRONE_NONE)) % TB_DRONE_NONE);
     if ((e = plat_enc(EN_ALGO)) != 0 && ui.dev_page) {   /* the page up: ALGO picks the device */
         btdev_choose(btdev_pick() + (e > 0 ? 1 : -1));
         ui.dev_at = plat_ms();
@@ -1738,6 +1986,7 @@ static void draw_zoom(void)
 
 void app_ui_init(void)
 {
+    uint32_t i;
     touch_on(1);
     arch_init();
     lcd_fill(0, 0, 240, 240, C_BLACK);
@@ -1751,6 +2000,11 @@ void app_ui_init(void)
     ui.spk_name[0] = 0;
     ui.spk_was = PLAT_BTA_OFF;
     ui.spk_try_at = plat_ms() + 3000u;       /* the last speaker, if kept: tried once Bluetooth is up */
+    for (i = 0; i < 8u; i++)                 /* the keyboard's encoders: not known yet */
+        kb.at[i] = kb.shown[i] = 0xFFu;
+    kb.want = inten = 0.0f;
+    kb.top = 0;
+    kb.said = 0;
 }
 
 void app_frame(void)
@@ -1763,6 +2017,7 @@ void app_frame(void)
     speak();
     ble_frame();
     spk_frame();
+    kb_frame();
     d = tb_drone_note();
     if (d != ui.last_drone) {                /* the drone came, moved or went: said (the screen shows it) */
         if (d >= 0)
@@ -1854,6 +2109,10 @@ int app_expect(const char *what, int *got)
         *got = (int)(set.keep * 100.0f + 0.5f);
     else if (!strcmp(what, "morph"))
         *got = (int)(set.morph + 0.5f);
+    else if (!strcmp(what, "inten_pct"))
+        *got = (int)(inten * 100.0f + (inten < 0.0f ? -0.5f : 0.5f));
+    else if (!strcmp(what, "kb_known"))
+        *got = kb_known;
     else if (!strcmp(what, "filter_pct"))
         *got = (int)(set.filter * 100.0f + (set.filter < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "tempo"))

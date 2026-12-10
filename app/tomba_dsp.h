@@ -88,6 +88,7 @@ int tb_drone_note(void);                     /* the note that set the sounding d
 void tb_note_on(int note, float vel);        /* a note: the first (while waiting) sets the drone, the drone's own
                                               * again lets it go, any other is a one-shot (or HOLD's) */
 void tb_note_off(int note);                  /* (no effect: the notes are one-shots or held; kept for MIDI's shape) */
+void tb_thunder(float near);                 /* thunder now: near 1 overhead with a crack, 0 far and low */
 void tb_start_over(void);                    /* everything goes over about 2 s (at once if paused): the drone, the
                                               * notes, the memory loop. The room and the echoes ring out */
 void tb_set_morph(float morph, float swell, float fade);   /* MORPH 2..120 s: a new key's crossing. SWELL 0.5..30 s:

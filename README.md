@@ -113,6 +113,31 @@ and TICKS start at their defaults. Settings saved by the first drone machine (TM
 drone kind, tempo, echo TIME, FILTER, DELAY, PULSE, COLOR and DRONE level; the rest start from the new defaults.
 Older ones (TMB3) keep the Bluetooth device, seed, octave and tempo.
 
+### A 37-key keyboard
+
+M-VAVE's SMK-37 Pro and keyboards built like it (EROK's MKE-P37), as they come, on their first knob and fader bank:
+keys on channel 1, encoders CC 48–55 on channel 6, faders CC 64–67 on channel 1, the mod wheel CC 1, the pitch wheel,
+pads notes 36–51 on channel 10. The same on every MIDI input (USB, TRS, Bluetooth).
+
+| Control | What it does |
+|---|---|
+| Keys | The drone's key, as the FM-1's keys |
+| Faders 1–4 | REVERB, TICKS, PULSE, RAIN. All four down is the drone alone. |
+| Encoders 1–4 | FILTER (64 is open), EVOLVE, SPEED, TAPE |
+| Encoders 5–8 | DECAY, DELAY, BUSY, GLITCH |
+| Mod wheel | CLOUD |
+| Pitch wheel | INTENSITY |
+| Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4 |
+| Pads, bottom row | PLAY, FREEZE, LET GO / BACK, START OVER · THUNDER, NEW SEED, TAP TEMPO, SAVE |
+
+Once the keyboard is seen (an encoder, the mod wheel, or a fader between its ends: a sustain pedal's CC 64 is 0 or
+127), TOMBA-1 sends its settings to the encoders (CC 48–55 on channel 6), which take them as their count; a count
+more than 4 away from the last one (the keyboard restarted) only lines them up again. Before that, channel 10's notes
+are notes. INTENSITY (any pitch wheel) shapes what goes to the engine, not the settings: up, TICKS toward 50 %, PULSE
+40 %, RAIN 70 %, BUSY 75 %, GLITCH 60 %, EVOLVE 90 %, CLOUD 95 %, REVERB 35 % (none of them down), SPEED doubled, and
+a thunder at the top; down, TICKS gone by halfway, PULSE and RAIN by two thirds, REVERB −75 %, DELAY −60 %, CLOUD
+−60 %, EVOLVE −80 %, SPEED halved; eased over about 2.5 s.
+
 ### The screen
 
 Made to read at arm's length on the FM-1's small screen.

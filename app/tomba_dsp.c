@@ -572,7 +572,8 @@ static void start_over_now(void)             /* everything goes: the drone, the 
 }
 
 /* two single-producer queues, both drained at the top of a control block: 0 the main loop's, 1 the render's */
-enum { EV_ON, EV_ALLOFF, EV_DRONE, EV_SHAPE, EV_LETGO, EV_AGAIN, EV_CLEAR };
+enum { EV_ON, EV_ALLOFF, EV_DRONE, EV_SHAPE, EV_LETGO, EV_AGAIN, EV_CLEAR, EV_THUNDER };
+static void thunder_go(float d);
 typedef struct { uint8_t type, a; int8_t b; uint8_t vel; } ev_t;
 #define NQ 64u
 static ev_t evq[2][NQ];
@@ -614,6 +615,8 @@ static void drain(void)
                 drone_let_go_now();
             else if (e.type == EV_CLEAR)
                 start_over_now();
+            else if (e.type == EV_THUNDER)
+                thunder_go(1.0f - (float)e.vel / 127.0f);
             else if (drone_last >= 0 && drone_kind < TB_DRONE_NONE)   /* EV_AGAIN */
                 drone_set_now(drone_kind, drone_last);
             evt[q]++;
@@ -628,6 +631,7 @@ void tb_note_on(int note, float vel) { post(0, EV_ON, note, 0, (int)(clampf(vel,
 void tb_note_off(int note) { (void)note; }
 void tb_all_off(void) { post(0, EV_ALLOFF, 0, 0, 0); }
 void tb_start_over(void) { post(0, EV_CLEAR, 0, 0, 0); }
+void tb_thunder(float near) { post(0, EV_THUNDER, 0, 0, (int)(clampf(near, 0.0f, 1.0f) * 127.0f + 0.5f)); }
 
 /* ---------------------------------------------------------------------------------------------- pump --- */
 /* A sidechain duck on the drone alone: down at every step (1/4, 1/8, 1/16), back over SHAPE of it. The steps come
@@ -1598,6 +1602,7 @@ static float rrnd(void)
 static float rbip(void) { return 2.0f * rrnd() - 1.0f; }
 static float rn_sqrt(float x) { return x > 1e-12f ? exp2_(0.5f * log2_(x)) : 0.0f; }
 static float rn_amt, rn_gate, rn_s, rn_st, rn_gust, rn_gust_t, k_rgate, k_gust;   /* RAIN; the storm now, its aim */
+static float rn_mood = 1.0f;                 /* the front's: a lull 0.3, steady rain 1, a squall 1.8 */
 static uint32_t rn_front, rn_gust_n, rn_gap;
 static float rn_wp, rn_wamp, rn_wk, rn_bal, rn_ramp, rn_tp, rn_tamp, rn_bp, rn_bamp;   /* this block's rain */
 static float rn_whx[2], rn_why[2], rn_wl[2], rn_r1[2], rn_r2[2], rn_rh[2];   /* the sizzle's, the roar's filters */
@@ -1611,9 +1616,9 @@ static float th_t, th_end, th_lvl, th_pan, th_env, th_denv, th_mod, th_mod_t, th
 static struct { float at, amp, att, dec; } th_p[TH_NP];
 static bq_t th_lp;
 static float th_g1[2], th_g2[2];
-static void thunder_start(void)              /* near when it pours: a crack, a fast swell, short peals; far: slow, low */
+static void thunder_go(float d)              /* d how far: 0 a crack overhead, a fast swell, short peals; 1 slow, low */
 {
-    float d = clampf(rrnd() * (1.25f - rn_s), 0.0f, 1.0f), near = 1.0f - d, spread = 1.5f + 4.5f * d;
+    float near = 1.0f - d, spread = 1.5f + 4.5f * d;
     uint32_t k;
     th_on = 1;
     th_t = th_end = 0.0f;
@@ -1632,6 +1637,10 @@ static void thunder_start(void)              /* near when it pours: a crack, a f
     th_ck = exp2_(-1.4426950f / ((0.05f + 0.15f * rrnd()) * FS));
     rn_thunders++;
     tk_thunder(near);
+}
+static void thunder_start(void)              /* the storm's own: near when it pours */
+{
+    thunder_go(clampf(rrnd() * (1.25f - rn_s), 0.0f, 1.0f));
 }
 static void thunder_block(void)              /* the peals' envelope, rolling (a slow random sway in it) */
 {
@@ -1667,10 +1676,11 @@ static void rain_block(void)
     if (rn_front) {                          /* the fronts: a lull, steady rain or a squall */
         rn_front--;
     } else {
-        float r = rrnd(), mood = r < 0.3f ? 0.3f : r < 0.72f ? 1.0f : 1.8f;
-        rn_st = clampf(rn_amt * (1.0f + evolve * (mood - 1.0f)), 0.0f, 1.0f);
+        float r = rrnd();
+        rn_mood = r < 0.3f ? 0.3f : r < 0.72f ? 1.0f : 1.8f;
         rn_front = (uint32_t)((20.0f + 50.0f * rrnd()) / ev_speed * FS / (float)BLK);
     }
+    rn_st = clampf(rn_amt * (1.0f + evolve * (rn_mood - 1.0f)), 0.0f, 1.0f);   /* (RAIN and EVOLVE move it within a front) */
     rn_s += (rn_st - rn_s) * pole(rn_amt <= 0.0f ? 1.5f : (rn_st > rn_s ? 10.0f : 16.0f) / ev_speed, (float)BLK);
     if (rn_gust_n) {                         /* gusts */
         rn_gust_n--;
@@ -2374,8 +2384,8 @@ void tb_set_ticks(float level, float busy, float glitch)
 void tb_set_rain(float amount)
 {
     float a = clampf(amount, 0.0f, 1.0f);
-    if (a != rn_amt)
-        rn_front = 0;                        /* a new aim for the storm at once */
+    if (a > 0.0f && rn_amt <= 0.0f)
+        rn_front = 0;                        /* from nothing: a front at once (else the aim follows RAIN, rain_block) */
     rn_amt = tk_rain = a;
 }
 void tb_set_tape(float amount) { tp_amt = clampf(amount, 0.0f, 1.0f); }

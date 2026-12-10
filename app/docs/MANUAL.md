@@ -126,12 +126,42 @@ itself is not kept: TOMBA-1 always starts silent.
 ## 6. MIDI and audio
 
 - MIDI in over USB, TRS or Bluetooth plays the keys the same way and its clock sets the tempo (Start marks the
-  downbeat).
+  downbeat). Any pitch wheel is INTENSITY and any mod wheel is CLOUD (see below).
 - The keys go out as notes over USB and Bluetooth.
 - Over USB the FM-1 is also an audio interface: the computer can record TOMBA-1.
 - With nothing in the headphone jack, the low end is rolled off below about 200 Hz so the built-in speaker stays
   clean. Headphones and line out get the full range, and so does the computer while it records the FM-1 over USB.
   The USB input has four channels: TOMBA-1 is on 1 and 2; 3 and 4 are silent.
+
+### A 37-key keyboard
+
+TOMBA-1 knows M-VAVE's SMK-37 Pro and keyboards built like it, such as EROK's MKE-P37, as they come from the box, on
+their first knob and fader bank. In the browser, choose the keyboard's port 1 as MIDI in and MIDI out. On the FM-1,
+connect it over Bluetooth with GLO. The map is the same on every MIDI input.
+
+| Control | What it does |
+|---|---|
+| Keys | The drone's key, as the FM-1's keys |
+| Faders 1–4 | REVERB, TICKS, PULSE, RAIN. All four down is the drone alone. |
+| Encoders 1–4 | FILTER (64 is open), EVOLVE, SPEED, TAPE |
+| Encoders 5–8 | DECAY, DELAY, BUSY, GLITCH |
+| Mod wheel | CLOUD |
+| Pitch wheel | INTENSITY |
+| Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4 |
+| Pads, bottom row | PLAY, FREEZE, LET GO / BACK, START OVER · THUNDER, NEW SEED, TAP TEMPO, SAVE |
+
+TOMBA-1 sends its settings to the encoders, so the keyboard's screen shows them and a turn carries on from where the
+setting is. The first turn after the keyboard is switched on only lines them up. The faders take over from where they
+sit as soon as you move them. The keyboard's second bank talks to music software instead, and TOMBA-1 leaves it
+alone.
+
+**INTENSITY** is the pitch wheel. In the middle, the patch plays as you set it. Push it up and more comes: the
+ticks, the pulse and the rain come in, and EVOLVE's changes come sooner and go further. All the way up brings
+thunder. Pull it down and it thins out: the ticks go first, then the pulse and the rain, with less room, echo and
+cloud, and EVOLVE goes still. It moves over a few seconds and settles back to the patch when you let go. It never
+changes what SAVE keeps.
+
+**THUNDER** on its pad: hit it hard for a crack overhead, softly for a far roll.
 
 ### Bluetooth speakers and headphones
 

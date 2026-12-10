@@ -618,3 +618,83 @@ wait 1200
 release GLO
 wait 50
 expect ble_off 0
+# A 37-key keyboard on its first bank (M-VAVE's SMK-37 Pro, EROK's MKE-P37): faders CC 64..67 on channel 1,
+# encoders CC 48..55 on channel 6, the mod wheel CC 1, any pitch wheel, the pads notes 36..51 on channel 10.
+# A sustain pedal's CC 64 (0, 127) is not a fader, nor does it make the keyboard known
+expect kb_known 0
+midi B0 40 7F
+midi B0 40 00
+wait 30
+expect kb_known 0
+# a fader between its ends: the keyboard is known; the faders are REVERB, TICKS, PULSE, RAIN
+out
+midi B0 40 40
+midi B0 41 7F
+midi B0 42 00
+midi B0 43 20
+wait 50
+expect kb_known 1
+expect reverb_pct 50
+expect ticks_pct 100
+expect pulse_pct 0
+expect rain_pct 25
+# known, its encoders are given the settings (8 CCs out on channel 6); EVOLVE (encoder 2) at 70 % is count 89, so a
+# click right is 90 (71 %); a count far from that (the keyboard restarted) only lines them up again
+expect evolve_pct 70
+expect_out USB B5 31 59
+expect_out USB B5 30 1A
+out
+midi B5 31 5A
+wait 50
+expect evolve_pct 71
+expect_no_out USB B5 31 5A
+midi B5 31 0A
+wait 50
+expect evolve_pct 71
+expect_out USB B5 31 5A
+midi B5 31 5B
+wait 50
+expect evolve_pct 72
+# encoder 1, FILTER (-60 % is count 26; 64 would be OPEN): a click right
+midi B5 30 1B
+wait 50
+expect filter_pct -58
+# the mod wheel: CLOUD
+midi B2 01 7F
+wait 50
+expect cloud_pct 100
+# the pads: the drone's kinds (top row, left), the echo's note value (top row, right), TAP TEMPO
+midi 99 2A 64
+wait 50
+expect drone 2
+midi 99 30 64
+wait 50
+expect div 3
+midi 99 33 64
+wait 50
+expect div 0
+midi 99 2E 64
+wait 500
+midi 99 2E 64
+wait 500
+midi 99 2E 64
+wait 50
+expect tempo >115
+expect tempo <125
+# THUNDER, hit hard
+midi 99 2C 7F
+wait 50
+# INTENSITY: the pitch wheel all the way up (thunder too); eased there; back in the middle, the patch
+midi E3 7F 7F
+wait 4000
+expect inten_pct >95
+shot intensity.png
+midi E3 00 40
+wait 5000
+expect inten_pct 0
+midi E3 00 00
+wait 4000
+expect inten_pct <-95
+midi E3 00 40
+wait 5000
+expect inten_pct 0
