@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOMBA: TOMBA-1</title>
+<meta name="description" content="TOMBA-1 for TOMBA, a firmware for the M-VAVE FM-1.">
+<style>
+/* paper and ink: warm white paper, ink-blue type, vermilion for what is played, mustard for asides; a shade of the
+   paper for code and callouts (CTL-1's; a firmware may restyle its site) */
+:root {
+  --paper: #fbf8f1; --sheet: #efe9dc; --rule: #ddd4c2; --ink: #1e2b5a; --muted: #5d6585;
+  --hot: #e5482e; --hot-t: #f8d3c9; --cool: #d9a21b; --cool-t: #f5e4b8;
+  --hot-ink: #c23a22;                                 /* the vermilion as text: 4.5:1 on the paper */
+  color-scheme: light;
+}
+body {
+  background: var(--paper); color: var(--ink); margin: 0;
+  font: 400 17px/1.6 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  padding-inline: 16px; padding-block: 32px 64px;
+}
+main { max-width: 46rem; margin: 0 auto; }
+.page > .site { max-width: 46rem; margin-inline: auto; }
+main:focus { outline: none; }
+h1, h2, h3 { font-family: inherit; text-wrap: balance; line-height: 1.2; }
+h1 { font-size: 2.2rem; font-weight: 700; margin: 0 0 .4rem; letter-spacing: .02em; }
+h2 { font-size: 1.3rem; font-weight: 700; margin: 3rem 0 .8rem; padding-top: .8rem; border-top: 2px solid var(--ink); }
+h2 .num { color: var(--hot); margin-right: .5em; font-variant-numeric: tabular-nums; }
+h3 { font-size: 1.1rem; font-weight: 700; margin: 2rem 0 .5rem; }
+p, li { max-width: 65ch; }
+p { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
+li { margin: .2rem 0; }
+li::marker { color: var(--hot); }
+strong { font-weight: 700; }
+a { color: var(--ink); text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { background: var(--hot-t); }
+:focus-visible { outline: 3px solid var(--hot-ink); outline-offset: 2px; }
+.skip { position: absolute; left: 16px; top: -100px; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 0 0 6px 6px; z-index: 1; }
+.skip:focus { top: 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86em; }
+code { background: var(--sheet); padding: .08em .35em; border-radius: 3px; }
+pre { background: var(--sheet); border-radius: 6px; padding: 14px 16px; overflow-x: auto; line-height: 1.45; margin: 0 0 1.2rem; }
+pre code { background: none; padding: 0; font-size: inherit; }
+hr { display: none; }
+.table { overflow-x: auto; margin: 0 0 1.3rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .7rem .45rem 0; border-bottom: 1px solid var(--rule); }
+th { font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .78rem; color: var(--muted); border-bottom: 2px solid var(--ink); }
+td:first-child { white-space: nowrap; }
+.lede { margin-bottom: 1.6rem; }
+.status { background: var(--sheet); border-radius: 6px; padding: 12px 16px; }
+.status p { margin: 0; }
+.site { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; margin: 0 0 1.6rem; padding-bottom: .5rem; border-bottom: 2px solid var(--ink); }
+.site .home { font-size: 1.1rem; font-weight: 700; letter-spacing: .04em; color: var(--ink); text-decoration: none; }
+.site .home:hover { color: var(--hot-ink); background: none; }
+.site nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .92rem; }
+.site nav a { color: var(--ink); text-underline-offset: 3px; }
+.site nav a[aria-current] { text-decoration: none; color: var(--hot-ink); }
+a.home { color: inherit; text-decoration: none; }
+a.home:hover { background: none; color: var(--hot-ink); }
+main > a.home { display: inline-block; font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+.callout { border-left: 4px solid var(--cool); background: var(--cool-t); padding: 10px 16px; margin: 0 0 1.2rem; max-width: 65ch; border-radius: 0 6px 6px 0; }
+.callout p { margin: 0; }
+details { background: var(--sheet); border-radius: 6px; padding: 0 16px; margin: 0 0 1.2rem; }
+details > summary { cursor: pointer; padding: 10px 0; }
+details[open] > summary { margin-bottom: .4rem; }
+details > :last-child { margin-bottom: 1rem; }
+.swatch { display: inline-block; width: .7em; height: .7em; margin-right: .4em; vertical-align: .02em; }
+nav.contents ol { columns: 2 14rem; column-gap: 2rem; padding-left: 1.3rem; }
+.figs { display: flex; flex-wrap: wrap; gap: 20px; margin: .4rem 0 1.6rem; }
+figure { margin: 0; flex: 0 1 auto; }
+figure img { display: block; max-width: 100%; height: auto; }
+figure.shot img { width: 300px; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 0 0 1px var(--rule); }
+figure.wide { flex-basis: 100%; }
+figure.wide img { width: 100%; }
+figcaption { color: var(--muted); font-size: .88rem; margin-top: .4rem; max-width: 300px; }
+figure.wide figcaption { max-width: none; }
+nav.contents li { break-inside: avoid; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="page">
+<main id="content" tabindex="-1">
+<a class="home" href="../">TOMBA</a>
+<h1>TOMBA-1</h1>
+<p>TOMBA-1 turns the M-VAVE FM-1 into a deep drone that evolves. Press a key and the drone starts in that key. Press another and it moves there slowly: the notes both keys share keep sounding, and the rest cross over one at a time. It never sits still. Each part drifts in level, brightness, place and pitch, and now and then one is traded for another tone of the chord. A long, bright room and a ping-pong echo sit around it. Hold ARP to add a soft, low pulse under it and a glitchy hi-hat of digital ticks over it. Turn up RAIN and a storm comes and goes around all of it, and its thunder sets the ticks off. A tape runs under everything if you want it. It can play through Bluetooth headphones or a speaker.</p>
+<div class="figs"><figure class="shot"><img src="img/screen-drone.png" alt="The drone in A: the key in big dots in a stone doorway, five candle flames on the floor labelled A1 A2 E3 A3 E4, and FILTER, REVERB, EVOLVE and TAPE along the bottom" loading="lazy"><figcaption>TOMBA-1 playing a drone in A</figcaption></figure></div>
+<hr>
+<nav class="contents" aria-label="Contents"><h2 id="contents">Contents</h2>
+<ol><li><a href="#s1">Install</a></li><li><a href="#s2">Playing it</a></li><li><a href="#s3">The screen</a></li><li><a href="#s4">Controls</a></li><li><a href="#s5">Saving</a></li><li><a href="#s6">MIDI and audio</a></li><li><a href="#s7">Troubleshooting</a></li></ol>
+</nav>
+<hr>
+<h2 id="s1"><span class="num">1</span>Install</h2>
+<p>To try it first, open the emulator. It runs the same code in your browser, with sound.</p>
+<p>To install it from the browser, use Chrome or Edge. Connect the FM-1 by USB, open the installer and press Install. The browser asks once to allow MIDI, so allow it. Don't unplug the cable while it writes.</p>
+<p>To install it from a terminal, run <code>python3 tools/fm1_install.py tomba-VERSION.fwsc</code> from fm1-base.</p>
+<p>To go back to the stock firmware, use the installer's last section, which writes M-VAVE's own firmware back.</p>
+<hr>
+<h2 id="s2"><span class="num">2</span>Playing it</h2>
+<p>TOMBA-1 is silent when you switch it on.</p>
+<ul><li><strong>Press a key.</strong> The drone starts in that key and swells in over a few seconds. A3 gives five parts: A1 and A2 for the floor, E3 (the fifth), A3 and E4 on top.</li><li><strong>Press a different key.</strong> The drone moves to the new key over MORPH (20 seconds at first). Notes the old and new chords share stay where they are; the others fade out and in one at a time.</li><li><strong>Press the drone's own key.</strong> The drone lets go and fades out. The next key starts a new one.</li><li><strong>Turn EVOLVE (K3).</strong> At 0 the drone holds still. Turned up, every part drifts, and over a few minutes parts are traded for other tones of the chord. <strong>SPEED (K4)</strong> makes all of that slower or faster.</li><li><strong>Hold ARP: the pulse, the ticks and the rain.</strong> All three are off at power-on. PULSE (K4) is a soft, low kick on every beat. TICKS (K1) is a glitchy hi-hat made of digital ticks. Turned up, it plays while the drone sounds and grooves with a little swing. Every eighth bar ends in a fill, and the rolls and fills are thrown into the echo while the groove stays dry. BUSY (K2) sets how many ghost notes and rolls play. EVOLVE moves it to another groove now and then. GLITCH (FX + K4) turns more of the ticks into stutters, zaps and crushed bursts.</li><li><strong>Turn RAIN (ARP + K3).</strong> Rain comes in around the drone: a fine hiss of drops, drops tapping on things, drops plinking into water. It moves like weather. Fronts pass every half minute or so, from a lull to steady rain to a squall, and EVOLVE sets how far they swing. Once it pours, thunder rolls in, sometimes close with a crack. Thunder usually sets off a surge in the ticks. They drop out, build back from nothing over a few bars into a big groove, then die away slowly. With RAIN up, some of the ticks turn into water drops too. The rain is always in the room, whatever REVERB is set to.</li><li><strong>Turn TAPE (K4).</strong> Everything goes onto a worn tape. A little gives a slow waver in pitch and softer peaks. More gives a stronger wow and flutter and a darker top. Past half, the tape now and then lifts off the head for a moment.</li><li><strong>Press EDIT</strong> to start over. The drone, the memory and the pulse stop and the room rings out. If you are paused, it clears at once, so PLAY finds silence.</li></ul>
+<hr>
+<h2 id="s3"><span class="num">3</span>The screen</h2>
+<p>The screen is a stone doorway. The key of the drone is carved inside it in big dots. During a key change the old letter's dots go out and the new one's come in, one by one, over the length of the change.</p>
+<div class="figs"><figure class="shot"><img src="img/screen-morph.png" alt="A key change from A to E: the letter half A and half E, eight flames, the leaving and arriving ones dim" loading="lazy"><figcaption>A key change in progress</figcaption></figure></div>
+<ul><li><strong>Header:</strong> the drone's kind (OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER), the tempo (CLK when MIDI clock drives it) and a square that flashes on the beat. It turns grey when paused and ice blue when frozen.</li><li><strong>Flames:</strong> one for each part of the drone, lowest on the left, with its note under it. Parts on their way in or out are dim.</li><li><strong>Bottom row:</strong> the four knobs of the page you are on, each with its name, value and a bar. Each page has its own colour.</li></ul>
+<p>Whenever you turn a knob, its setting fills the whole screen for two seconds: the name, the value in big dots, a bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START OVER and SAVED fill the screen too.</p>
+<div class="figs"><figure class="shot"><img src="img/screen-zoom.png" alt="EVOLVE at 70 %, filling the screen" loading="lazy"><figcaption>A knob turn fills the screen</figcaption></figure></div>
+<hr>
+<h2 id="s4"><span class="num">4</span>Controls</h2>
+<div class="table" tabindex="0" role="region" aria-label="Table: Controls (Control, Does)"><table><thead><tr><th>Control</th><th>Does</th></tr></thead><tbody><tr><td>Keys</td><td>The first key starts the drone. Another key moves it there over MORPH. The drone's key lets it go. OCT− and OCT+ shift the keys by up to two octaves.</td></tr><tr><td>K1</td><td>FILTER. The middle is OPEN, where it starts at power-on. Left is a lowpass. Right is a highpass up to 1.2 kHz.</td></tr><tr><td>K2</td><td>REVERB: how much of the drone goes into the room (18 % at power-on). Turned down, the room rings out.</td></tr><tr><td>K3</td><td>EVOLVE: how far the parts drift and how often one is traded (50 %)</td></tr><tr><td>K4</td><td>TAPE: wow, flutter, saturation and a darker top (off at power-on)</td></tr><tr><td>FX + K1..K4</td><td>DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · GLITCH (how many ticks stutter, zap or crush; 40 %)</td></tr><tr><td>ENV + K1..K4</td><td>SWELL (how long a new drone takes to come in; it takes half as long again to leave) · SPEED (how fast EVOLVE and the storm move, 0.25× to 4×) · DRONE (its level) · COLOR (pure sines to brighter waves)</td></tr><tr><td>LFO + K1..K4</td><td>CLOUD (grains read back from a seven-second memory of the drone) · STRUCTURE · TIMBRE · MEMORY (how much the memory keeps each lap)</td></tr><tr><td>ARP + K1..K4</td><td>TICKS (the hi-hat's level, off at power-on) · BUSY (ghosts, rolls and fills, 35 %) · RAIN (the storm's size, off at power-on) · PULSE (the soft kick on every beat, off at power-on)</td></tr><tr><td>SELECT</td><td>MORPH: how long a key change takes, 2 to 120 seconds</td></tr><tr><td>ALGO</td><td>TEMPO, 40–200 BPM, for the pulse and the echo. MIDI clock takes it over.</td></tr><tr><td>PRESET</td><td>The drone's kind: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER. A sounding drone moves into the new kind.</td></tr><tr><td>EDIT</td><td>Start over</td></tr><tr><td>HOME</td><td>The drone lets go; press again and the last one returns</td></tr><tr><td>PLAY</td><td>Play or pause. Pausing lets the room ring out.</td></tr><tr><td>REC</td><td>Freeze: the memory stops recording and only the grain cloud plays. PLAY thaws it.</td></tr><tr><td>SEQ</td><td>A new seed for the grain cloud</td></tr><tr><td>SAVE</td><td>Keeps your settings across a power cycle. It is lit while there are unsaved changes.</td></tr><tr><td>GLO</td><td>Bluetooth MIDI devices: press to list them, ALGO picks one, press again to connect. Hold for a second to switch Bluetooth off or on.</td></tr><tr><td>SEL</td><td>Bluetooth speakers and headphones: press to list them, ALGO picks one, press again to connect. Press while connected to let it go. Hold for a second on the list to forget the one picked.</td></tr><tr><td>MASTER</td><td>Volume</td></tr></tbody></table></div>
+<hr>
+<h2 id="s5"><span class="num">5</span>Saving</h2>
+<p>SAVE keeps every knob, the drone's kind, the octave, the seed and the Bluetooth device you connected. The drone itself is not kept: TOMBA-1 always starts silent.</p>
+<hr>
+<h2 id="s6"><span class="num">6</span>MIDI and audio</h2>
+<ul><li>MIDI in over USB, TRS or Bluetooth plays the keys the same way and its clock sets the tempo (Start marks the downbeat). Any pitch wheel is INTENSITY and any mod wheel is CLOUD (see below).</li><li>The keys go out as notes over USB and Bluetooth.</li><li>Over USB the FM-1 is also an audio interface: the computer can record TOMBA-1.</li><li>With nothing in the headphone jack, the low end is rolled off below about 200 Hz so the built-in speaker stays clean. Headphones and line out get the full range, and so does the computer while it records the FM-1 over USB. The USB input has four channels: TOMBA-1 is on 1 and 2; 3 and 4 are silent.</li></ul>
+<h3 id="a-37-key-keyboard">A 37-key keyboard</h3>
+<p>TOMBA-1 knows M-VAVE's SMK-37 Pro and keyboards built like it, such as EROK's MKE-P37, as they come from the box, on their first knob and fader bank. In the browser, choose the keyboard's port 1 as MIDI in and MIDI out. On the FM-1, connect it over Bluetooth with GLO. The map is the same on every MIDI input.</p>
+<div class="table" tabindex="0" role="region" aria-label="Table: A 37-key keyboard (Control, What it does)"><table><thead><tr><th>Control</th><th>What it does</th></tr></thead><tbody><tr><td>Keys</td><td>The drone's key, as the FM-1's keys</td></tr><tr><td>Faders 1–4</td><td>REVERB, TICKS, PULSE, RAIN. All four down is the drone alone.</td></tr><tr><td>Encoders 1–4</td><td>FILTER (64 is open), EVOLVE, SPEED, TAPE</td></tr><tr><td>Encoders 5–8</td><td>DECAY, DELAY, BUSY, GLITCH</td></tr><tr><td>Mod wheel</td><td>CLOUD</td></tr><tr><td>Pitch wheel</td><td>INTENSITY</td></tr><tr><td>Pads, top row</td><td>OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4</td></tr><tr><td>Pads, bottom row</td><td>PLAY, FREEZE, LET GO / BACK, START OVER · THUNDER, NEW SEED, TAP TEMPO, SAVE</td></tr></tbody></table></div>
+<p>TOMBA-1 sends its settings to the encoders, so the keyboard's screen shows them and a turn carries on from where the setting is. The first turn after the keyboard is switched on only lines them up. The faders take over from where they sit as soon as you move them. The keyboard's second bank talks to music software instead, and TOMBA-1 leaves it alone.</p>
+<p><strong>INTENSITY</strong> is the pitch wheel. In the middle, the patch plays as you set it. Push it up and more comes: the ticks, the pulse and the rain come in, and EVOLVE's changes come sooner and go further. All the way up brings thunder. Pull it down and it thins out: the ticks go first, then the pulse and the rain, with less room, echo and cloud, and EVOLVE goes still. It moves over a few seconds and settles back to the patch when you let go. It never changes what SAVE keeps.</p>
+<p><strong>THUNDER</strong> on its pad: hit it hard for a crack overhead, softly for a far roll.</p>
+<h3 id="bluetooth-speakers-and-headphones">Bluetooth speakers and headphones</h3>
+<p>TOMBA-1 can play through Bluetooth headphones or a Bluetooth speaker.</p>
+<ol><li>Put the speaker or headphones in pairing mode.</li><li>Press <strong>SEL</strong>. The list shows the ones TOMBA-1 remembers first (with a dot), then the ones it finds around it.</li><li>Turn <strong>ALGO</strong> to pick one and press <strong>SEL</strong> again. CONNECTED fills the screen and a blue dot sits in the header.</li></ol>
+<p>While it plays there, the FM-1's own speaker and outputs are quiet. The sound reaches your ears 150 to 300 ms after a key, which a drone doesn't mind. Press <strong>SEL</strong> while it plays to let it go and bring the sound back to the FM-1.</p>
+<p>Press SAVE and TOMBA-1 connects to that speaker again at power-on, and again if it drops out. Let it go with SEL and it stops doing that. If a speaker you used before refuses to connect, hold SEL on its name to forget it, then pair it again. Holding GLO to switch Bluetooth off switches the speaker off too.</p>
+<p>TOMBA-1 also tells a screen reader what is on its screen, through the <a href="https://charlesvestal.github.io/fm1-reader/">FM-1 Screen Reader</a>.</p>
+<hr>
+<h2 id="s7"><span class="num">7</span>Troubleshooting</h2>
+<p>If you hear nothing, press a key and turn MASTER up. TOMBA-1 starts silent.</p>
+<p>If the installer doesn't find the FM-1, use Chrome or Edge and allow MIDI when the browser asks. Close any other programs that use the FM-1's MIDI port.</p>
+<p>If the FM-1 doesn't start after an install, it starts in SAFE MODE after two failed starts. USB still works, so the web installer can reach it: install again, or put the stock firmware back from the same page.</p>
+</main>
+</div>
+</body>
+</html>
