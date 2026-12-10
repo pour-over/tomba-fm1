@@ -9,7 +9,9 @@
 #define APP_NAME "TOMBA"
 #define APP_SPLASH_RGB RGB(156, 67, 52)      /* oxblood */
 #define APP_BLOCK 256u                       /* frames per audio block: 5.8 ms at 44.1 kHz */
-#define APP_TOUCH                            /* velocity from the keys (lib/touch.h) */
+#if !(defined(FM1B_SMK) && FM1B_SMK)
+#define APP_TOUCH                            /* velocity from the keys (lib/touch.h; the MKE-P37's: its scan's) */
+#endif
 #define APP_CANVAS_PX (240u * 64u)           /* draw in strips 64 rows high: the pool goes to the memory loop */
 
 #define APP_BTDEV                            /* Bluetooth MIDI devices (lib/btdev.h): GLO's page */
@@ -23,7 +25,11 @@ int tomba_ble_off(void);
 /* the store: the settings, the panel calibration (the platform's) and Bluetooth's address and bonds, at their flash
  * offsets */
 enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };
+#if defined(FM1B_SMK) && FM1B_SMK
+#define APP_STORE_MAP {0xC2000u, 0xC4000u, 0xC6000u}   /* the MKE-P37's store (fm1-base boards/smk37/smk_flash_map.h) */
+#else
 #define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u}
+#endif
 
 /* the contract: the platform calls these */
 void app_init(void);

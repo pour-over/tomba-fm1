@@ -473,7 +473,12 @@ static struct {
     char msg[2][24];                         /* the last message: a name and what it says */
     uint32_t zoom_until;                     /* the screen is the zoom until then (0: not) */
     int32_t zoom_k;                          /* the setting it shows, -1 the message */
+#if FM1B_SMK
+    uint64_t keys;                           /* (the MKE-P37's 37) */
+    uint32_t btn;
+#else
     uint32_t keys, btn;
+#endif
     uint8_t page;                            /* 0 the four; FX, ENV, LFO or ARP held: 1, 2, 3, 4 */
     uint8_t params_dirty, had_drone, speaker, was_zoom;
     int16_t last_drone;                      /* the drone's note the screen last knew */
@@ -1285,20 +1290,37 @@ static void ble_frame(void)                  /* main loop: the page's scan, find
     }
 }
 
+#if FM1B_SMK
+/* the EROK MKE-P37 (fm1-base --board mke): its 37 keys, the lowest C3 at OCTAVE 0, each press's velocity the scan's */
+typedef uint64_t keys_t;
+#define KEYS_N PLAT_KEYS37
+#define KEY0 48
+#define KEY_VEL(k) plat_key_vel(k)
+#else
+typedef uint32_t keys_t;
+#define KEYS_N NKEYS
+#define KEY0 53
+#define KEY_VEL(k) touch_vel(k)
+#endif
 static void input(void)
 {
-    uint32_t keys, btn = plat_buttons(), k;
-    int32_t e, first = 53 + 12 * set.octave;
+    keys_t keys;
+    uint32_t btn = plat_buttons(), k;
+    int32_t e, first = KEY0 + 12 * set.octave;
     uint8_t speaker;
+#if FM1B_SMK
+    keys = plat_keys37();
+#else
     touch_poll();
     keys = touch_keys();
+#endif
     ui.page = (uint8_t)((btn >> B_FX) & 1u ? 1 : (btn >> B_ENV) & 1u ? 2 : (btn >> B_LFO) & 1u ? 3 :
                         (btn >> B_ARP) & 1u ? 4 : 0);
-    for (k = 0; k < NKEYS; k++) {            /* key 0 is F3 (MIDI 53) */
-        uint32_t bit = 1u << k;
+    for (k = 0; k < KEYS_N; k++) {           /* key 0 is F3 (MIDI 53; the MKE-P37's: C3, 48) */
+        keys_t bit = (keys_t)1 << k;
         uint32_t note = (uint32_t)(first + (int32_t)k);
         if ((keys & bit) && !(ui.keys & bit)) {
-            uint32_t v = touch_vel(k);
+            uint32_t v = KEY_VEL(k);
             if (tb_drone_note() != (int)note)
                 summon();                    /* a key wakes it: paused or frozen, it plays */
             tb_note_on((int)note, (float)v / 127.0f);   /* (the engine: the key, a morph there, or its let-go) */
@@ -1422,7 +1444,8 @@ static void input(void)
     plat_leds((tb_playing() ? 1u << B_PLAY : 0u) | (tb_frozen() ? 1u << B_REC : 0u) |
               (set_dirty ? 1u << B_SAVE : 0u) | (btn & (1u << B_FX | 1u << B_ENV | 1u << B_LFO | 1u << B_ARP)) |
               (ui.dev_page || btdev_ready() ? 1u << B_GLO : 0u) | (ui.spk_page || spk_out() ? 1u << B_SEL : 0u),
-              keys | tb_lit(first, NKEYS));  /* the drone's key stays lit */
+              FM1B_SMK ? 0u : (uint32_t)keys | tb_lit(first, NKEYS));  /* the drone's key stays lit (the MKE-P37's
+                                                                          * keys: no lights) */
 }
 
 void app_input_only(void) { input(); }
@@ -1987,7 +2010,9 @@ static void draw_zoom(void)
 void app_ui_init(void)
 {
     uint32_t i;
+#ifdef APP_TOUCH
     touch_on(1);
+#endif
     arch_init();
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.last_drone = -1;
@@ -2002,6 +2027,9 @@ void app_ui_init(void)
     ui.spk_try_at = plat_ms() + 3000u;       /* the last speaker, if kept: tried once Bluetooth is up */
     for (i = 0; i < 8u; i++)                 /* the keyboard's encoders: not known yet */
         kb.at[i] = kb.shown[i] = 0xFFu;
+#if FM1B_SMK
+    kb_known = 1;                            /* (the MKE-P37 itself: its knobs are given the settings at once) */
+#endif
     kb.want = inten = 0.0f;
     kb.top = 0;
     kb.said = 0;

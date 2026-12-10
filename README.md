@@ -138,6 +138,12 @@ are notes. INTENSITY (any pitch wheel) shapes what goes to the engine, not the s
 a thunder at the top; down, TICKS gone by halfway, PULSE and RAIN by two thirds, REVERB −75 %, DELAY −60 %, CLOUD
 −60 %, EVOLVE −80 %, SPEED halved; eased over about 2.5 s.
 
+### On the MKE-P37 itself
+
+From 1.3.1 TOMBA-1 also runs on EROK's MKE-P37 (an SMK-37-family keyboard) in place of its firmware: the same map
+as above, its buttons as the FM-1's panel, the sound on its own output and over USB. Install, way back and controls:
+[docs/MKE-P37.md](docs/MKE-P37.md). Build it with `./build.sh --board mke`.
+
 ### The screen
 
 Made to read at arm's length on the FM-1's small screen.
@@ -224,4 +230,6 @@ install fails and the FM-1 won't start, recover with `base/bsp/tools/fm1_rescue.
 ## Licence
 
 TOMBA-1 is MPL-2.0 (`LICENSE`). fm1-base and felucca-bsp are MPL-2.0 too, with their own credits in `base/`.
+The MKE-P37 package also has felucca-bsp's `boards/smk37` (GPL-3.0, from DUELL, OberVave and genkigenki's SMK-37
+port of Felucca), so that package is GPL-3.0 as a whole; `base` and `base/bsp` are pour-over's forks, branch smk37.
 M-VAVE and FM-1 are trademarks of their owners; TOMBA-1 is not affiliated with M-VAVE.
