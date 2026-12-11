@@ -51,8 +51,8 @@ TOMBA-1 is silent when you switch it on.
 - **Hold ARP: the pulse, the ticks and the rain.** All three are off at power-on. PULSE (K4) is a soft, low kick on
   every beat. TICKS (K1) is a glitchy hi-hat made of digital ticks. Turned up, it plays while the drone sounds and
   grooves with a little swing. Every eighth bar ends in a fill, and the rolls and fills are thrown
-  into the echo while the groove stays dry. BUSY (K2) sets how many ghost notes and rolls play. EVOLVE moves it to
-  another groove now and then. GLITCH (FX + K4) turns more of the ticks into stutters, zaps and crushed bursts.
+  into the echo while the groove stays dry. EVOLVE moves it to another groove now and then. GLITCH (FX + K4) sets how
+  busy the ticks are, how many ghost notes and rolls play, and turns more of them into stutters, zaps and crushed bursts.
 - **Turn RAIN (ARP + K3).** Rain comes in around the drone: a fine hiss of drops, drops tapping on things, drops
   plinking into water. It moves like weather. Fronts pass every half minute or so, from a lull to steady rain to a
   squall, and EVOLVE sets how far they swing. Once it pours, thunder rolls in, sometimes close with a crack. Thunder
@@ -97,12 +97,12 @@ bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START O
 | K2 | REVERB: how much of the drone goes into the room (18 % at power-on). Turned down, the room rings out. |
 | K3 | EVOLVE: how far the parts drift and how often one is traded (50 %) |
 | K4 | TAPE: wow, flutter, saturation and a darker top (off at power-on) |
-| FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · GLITCH (how many ticks stutter, zap or crush; 40 %) |
+| FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · GLITCH (how busy the ticks are, their ghosts, rolls and fills, and how many stutter, zap or crush; 40 %) |
 | ENV + K1..K4 | SWELL (how long a new drone takes to come in; it takes half as long again to leave) · SPEED (how fast EVOLVE and the storm move, 0.25× to 4×) · DRONE (its level) · COLOR (pure sines to brighter waves) |
 | LFO + K1..K4 | CLOUD (grains read back from a seven-second memory of the drone) · STRUCTURE · TIMBRE · MEMORY (how much the memory keeps each lap) |
-| ARP + K1..K4 | TICKS (the hi-hat's level, off at power-on) · BUSY (ghosts, rolls and fills, 35 %) · RAIN (the storm's size, off at power-on) · PULSE (the soft kick on every beat, off at power-on) |
+| ARP + K1..K4 | TICKS (the hi-hat's level, off at power-on) · TEMPO (as ALGO) · RAIN (the storm's size, off at power-on) · PULSE (the soft kick on every beat, off at power-on) |
 | SELECT | MORPH: how long a key change takes, 2 to 120 seconds |
-| ALGO | TEMPO, 40–200 BPM, for the pulse and the echo. MIDI clock takes it over. |
+| ALGO | TEMPO, 40–200 BPM, for the pulse and the echo: 66.6 at every power-on, a BPM a step from there. MIDI clock takes it over. |
 | PRESET | The drone's kind: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER. A sounding drone moves into the new kind. |
 | EDIT | Start over |
 | HOME | The drone lets go; press again and the last one returns |
@@ -143,8 +143,8 @@ connect it over Bluetooth with GLO. The map is the same on every MIDI input.
 |---|---|
 | Keys | The drone's key, as the FM-1's keys |
 | Faders 1–4 | REVERB, TICKS, PULSE, RAIN. All four down is the drone alone. |
-| Encoders 1–4 | FILTER (64 is open), EVOLVE, SPEED, TAPE |
-| Encoders 5–8 | DECAY, DELAY, BUSY, GLITCH |
+| Encoders 1–4 (top row) | FILTER (64 is open), EVOLVE, SPEED, TEMPO (a BPM a click) |
+| Encoders 5–8 (bottom row) | DECAY, DELAY, TAPE, GLITCH (with BUSY: one value) |
 | Mod wheel | CLOUD |
 | Pitch wheel | INTENSITY |
 | Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4 |

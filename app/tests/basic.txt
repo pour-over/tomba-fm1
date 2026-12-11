@@ -15,12 +15,12 @@ expect delay_pct 50
 expect glitch_pct 40
 expect pulse_pct 0
 expect ticks_pct 0
-expect busy_pct 35
+expect busy_pct 40
 expect rain_pct 0
 expect filter_pct 0
 expect morph 20
-expect tempo 90
-expect delay_ms 500
+expect tempo_x10 666
+expect delay_ms 676
 expect seed 7840
 expect speaker 1
 expect zoom -2
@@ -105,7 +105,8 @@ release FX
 expect decay 16
 expect delay_pct 40
 expect div 0
-expect delay_ms 667
+# 1/4 at 66.6 BPM (901 ms) is longer than the echo's line: halved, as it always is when it does not fit
+expect delay_ms 450
 expect glitch_pct 20
 # ENV held: SWELL, SPEED (twice as fast), COLOR; LFO held: CLOUD
 press ENV
@@ -117,17 +118,18 @@ release ENV
 expect swell_ds 80
 expect speed_x10 20
 expect color_pct 50
-# ARP held: TICKS, BUSY, RAIN, PULSE
+# ARP held: TICKS, TEMPO (a BPM a step: 66.6 -> 79.6), RAIN, PULSE; GLITCH (FX + K4) is BUSY too
 press ARP
 turn K1 10
-turn K2 10
+turn K2 13
 turn K3 15
 turn K4 22
 wait 2000
 shot arp_page.png
 release ARP
 expect ticks_pct 20
-expect busy_pct 55
+expect tempo_x10 796
+expect busy_pct 20
 expect rain_pct 30
 expect pulse_pct 44
 press LFO
@@ -141,10 +143,10 @@ wait 30
 expect morph 10
 expect zoom 20
 shot zoom_morph.png
-turn ALGO 20
+turn ALGO 30
 wait 30
-expect tempo 110
-expect delay_ms 545
+expect tempo_x10 1096
+expect delay_ms 547
 # PRESET: the sounding drone morphs into another kind; four kinds (NONE is not among them)
 turn PRESET 1
 wait 50
@@ -457,14 +459,15 @@ expect speed_x10 20
 expect reverb_pct 30
 expect swell_ds 80
 expect ticks_pct 20
-expect busy_pct 55
+expect busy_pct 20
 expect rain_pct 30
 expect tape_pct 16
 expect glitch_pct 20
 expect color_pct 50
 expect cloud_pct 87
 expect morph 10
-expect tempo 110
+# the tempo is not kept: power-on is always 66.6 BPM
+expect tempo_x10 666
 expect filter_pct -60
 # MIDI in: a note sets the drone
 midi 90 45 64
@@ -643,6 +646,7 @@ expect rain_pct 25
 expect evolve_pct 70
 expect_out USB B5 31 59
 expect_out USB B5 30 1A
+expect_out USB B5 33 15
 out
 midi B5 31 5A
 wait 50
@@ -659,6 +663,18 @@ expect evolve_pct 72
 midi B5 30 1B
 wait 50
 expect filter_pct -58
+# encoder 4 (top right), TEMPO: a BPM a click from where it is (66.6 BPM is count 21), not the count's place
+midi B5 33 16
+wait 50
+expect tempo_x10 676
+midi B5 33 14
+wait 50
+expect tempo_x10 656
+# encoder 8, GLITCH: BUSY with it, one value
+midi B5 37 1D
+wait 50
+expect glitch_pct 23
+expect busy_pct 23
 # the mod wheel: CLOUD
 midi B2 01 7F
 wait 50

@@ -15,12 +15,12 @@
  *   K1 FILTER (left a lowpass, the middle open, right a highpass)   K2 REVERB (wet)   K3 EVOLVE   K4 TAPE (wow,
  *              flutter, saturation, a darker top)
  *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/16)   K4 GLITCH (the
- *              ticks: stutters, zaps, crushed bits)
+ *              ticks: how busy they are, ghosts, rolls and fills, and how many stutter, zap or crush: one value)
  *   ENV held:  K1 SWELL (a drone from nothing; letting go takes 1.5 times it)   K2 SPEED (EVOLVE's, and the storm's)
  *              K3 DRONE (its level)   K4 COLOR
  *   LFO held:  K1 CLOUD (the memory's grains)   K2 STRUCTURE   K3 TIMBRE   K4 MEMORY (kept per lap)
- *   ARP held:  K1 TICKS (their level)   K2 BUSY (ghosts, rolls, fills)   K3 RAIN (the storm's size)   K4 PULSE
- *   SELECT  MORPH: how long a new key takes        ALGO  TEMPO (MIDI clock overrides it)
+ *   ARP held:  K1 TICKS (their level)   K2 TEMPO   K3 RAIN (the storm's size)   K4 PULSE
+ *   SELECT  MORPH: how long a new key takes        ALGO  TEMPO (66.6 BPM at power-on, always; MIDI clock overrides it)
  *   PRESET  the drone: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER (a sounding one morphs into it)
  *   EDIT    start over: the drone, the memory and the pulse go (the room rings out); the next key starts afresh
  *   HOME    the drone lets go; pressed again, the last one returns
@@ -109,6 +109,7 @@ static settings_t set;
 static uint8_t set_dirty;
 #define FEEDBACK 0.45f                       /* the echo's */
 #define FILTER_HOME 0.0f                     /* power-on: OPEN */
+#define TEMPO_HOME 66.6f                     /* power-on: always this, whatever was saved */
 static float fade_of(float swell) { return swell * 1.5f; }   /* FADE follows SWELL (4 s in, 6 s out at power-on) */
 
 static void settings_defaults(void)
@@ -131,11 +132,11 @@ static void settings_defaults(void)
     set.timbre = 1.62f;
     set.keep = 0.6f;
     set.ticks = 0.0f;                        /* the default patch: the drone alone (TICKS, RAIN, PULSE off) */
-    set.busy = 0.35f;
+    set.busy = 0.4f;                         /* (GLITCH's: one value, push_macros) */
     set.rain = 0.0f;
     set.pulse = 0.0f;
     set.morph = 20.0f;
-    set.tempo = 90.0f;
+    set.tempo = TEMPO_HOME;
     set.seed = 7840u;
     set.octave = 0;
     set.drone = TB_DRONE_FIFTH;
@@ -188,7 +189,7 @@ static void push_macros(void)
     tb_set_pump(0.0f, set.tempo, 0, 0.6f);   /* (no pump: the tempo for the pulse and the echo) */
     tb_set_delay(set.delay * less(dn, 0.6f), FEEDBACK, set.div);
     tb_set_pulse(more(set.pulse, 0.4f, up) * less(dn, 1.5f));
-    tb_set_ticks(more(set.ticks, 0.5f, up) * less(dn, 2.0f), more(set.busy, 0.75f, up) * less(dn, 0.5f),
+    tb_set_ticks(more(set.ticks, 0.5f, up) * less(dn, 2.0f), more(set.glitch, 0.75f, up) * less(dn, 0.5f),
                  more(set.glitch, 0.6f, up) * less(dn, 1.0f));
     tb_set_rain(more(set.rain, 0.7f, up) * less(dn, 1.5f));
     tb_set_tape(set.tape);
@@ -271,6 +272,8 @@ void app_init(void)
         settings_defaults();
     if (set.bta_auto > 1u)                   /* (the padding byte of an older save, should it hold anything) */
         set.bta_auto = 0;
+    set.tempo = TEMPO_HOME;                  /* power-on is always 66.6 BPM */
+    set.busy = set.glitch;                   /* BUSY and GLITCH are one value (an older save's GLITCH) */
     tb_init(set.seed);
     push_macros();
     tb_drone_shape(set.drone);               /* silent until the first key: it sets the drone */
@@ -282,8 +285,8 @@ static float gain_now;
 
 /* A 37-key keyboard with pads, encoders and faders: M-VAVE's SMK-37 Pro and its kind (EROK's MKE-P37), as they come,
  * on their first knob and fader bank. Its keys (channel 1) set the drone as the FM-1's do. Taken here, in the audio
- * interrupt, and acted on in the frame (kb_frame): the 8 encoders, CC 48..55 on channel 6 (FILTER, EVOLVE, SPEED,
- * TAPE, DECAY, DELAY, BUSY, GLITCH); the 4 faders, CC 64..67 on channel 1 (REVERB, TICKS, PULSE, RAIN); the mod
+ * interrupt, and acted on in the frame (kb_frame): the 8 encoders, CC 48..55 on channel 6 (top row FILTER, EVOLVE,
+ * SPEED, TEMPO; bottom row DECAY, DELAY, TAPE, GLITCH); the 4 faders, CC 64..67 on channel 1 (REVERB, TICKS, PULSE, RAIN); the mod
  * wheel, CC 1 (CLOUD); any pitch wheel (INTENSITY); the 16 pads, notes 36..51 on channel 10 (kb_pad). The faders are
  * taken once one has said a value between its ends (a sustain pedal says 0 or 127 on CC 64) or the rest of the
  * keyboard was seen; the pads once it was seen (before, channel 10's notes are notes). The encoders send a count
@@ -420,6 +423,18 @@ static void pct_text(float v, char *b)
     int_text((int32_t)(v * 100.0f + 0.5f), b);
     text_cat(b, "%");
 }
+static void tempo_text(float bpm, char *b)  /* 90 -> "90", 66.6 -> "66.6" */
+{
+    int32_t d = (int32_t)(bpm * 10.0f + 0.5f);
+    char t[3];
+    int_text(d / 10, b);
+    if (d % 10) {
+        t[0] = '.';
+        t[1] = (char)('0' + d % 10);
+        t[2] = 0;
+        text_cat(b, t);
+    }
+}
 static void sec_text(float s, char *b)
 {
     char t[12];
@@ -541,7 +556,7 @@ static void speak(void)                      /* a screen reader that has just st
         pct_text(set.evolve, v);
         text_cat(t, v);
         text_cat(t, ". TEMPO ");
-        int_text((int32_t)(tb_tempo() + 0.5f), v);
+        tempo_text(tb_tempo(), v);
         text_cat(t, v);
         text_cat(t, tb_frozen() ? ". FROZEN" : tb_playing() ? ". PLAYING" : ". PAUSED");
         ann_say(t, 0, ANN_NOW);
@@ -550,13 +565,13 @@ static void speak(void)                      /* a screen reader that has just st
 }
 
 enum { K_FILTER, K_REVERB, K_EVOLVE, K_TAPE, K_DECAY, K_DELAY, K_TIME, K_GLITCH, K_SWELL, K_SPEED, K_DRONE, K_COLOR,
-       K_CLOUD, K_STRUCTURE, K_TIMBRE, K_MEMORY, K_TICKS, K_BUSY, K_RAIN, K_PULSE, K_MORPH, K_TEMPO, K_ALL };
+       K_CLOUD, K_STRUCTURE, K_TIMBRE, K_MEMORY, K_TICKS, K_ARP_TEMPO, K_RAIN, K_PULSE, K_MORPH, K_TEMPO, K_ALL };   /* (K_ARP_TEMPO: TEMPO, as K_TEMPO) */
 #define NPAGES 5                             /* the four, FX, ENV, LFO, ARP: K_MORPH is the first after them */
 static const char *const KNOB_NAME[K_ALL] = {"FILTER", "REVERB", "EVOLVE", "TAPE",
                                              "DECAY", "DELAY", "TIME", "GLITCH",
                                              "SWELL", "SPEED", "DRONE", "COLOR",
                                              "CLOUD", "STRUCTURE", "TIMBRE", "MEMORY",
-                                             "TICKS", "BUSY", "RAIN", "PULSE",
+                                             "TICKS", "TEMPO", "RAIN", "PULSE",
                                              "MORPH", "TEMPO"};
 static const char *const KNOB_WHERE[K_ALL] = {"K1", "K2", "K3", "K4", "FX + K1", "FX + K2", "FX + K3", "FX + K4",
                                               "ENV + K1", "ENV + K2", "ENV + K3", "ENV + K4",
@@ -596,7 +611,6 @@ static void knob_value(int32_t k, char *b)
     case K_SPEED: speed_text(set.speed, b); break;
     case K_DECAY: sec_text(set.decay, b); break;
     case K_GLITCH: off_or_pct(set.glitch, b); break;
-    case K_BUSY: pct_text(set.busy, b); break;
     case K_RAIN: off_or_pct(set.rain, b); break;
     case K_DELAY: off_or_pct(set.delay, b); break;
     case K_TIME: text_cat(b, DIV_NAME[set.div]); break;
@@ -610,7 +624,7 @@ static void knob_value(int32_t k, char *b)
     case K_TIMBRE: fix2_text(set.timbre, b); break;
     case K_MEMORY: pct_text(set.keep, b); break;
     case K_MORPH: sec_text(set.morph, b); break;
-    default: int_text((int32_t)(tb_tempo() + 0.5f), b); break;
+    default: tempo_text(tb_tempo(), b); break;
     }
 }
 
@@ -637,7 +651,6 @@ static float knob_norm(int32_t k)            /* where its bar reaches, 0..1 (the
     case K_SPEED: v = 0.5f + 0.25f * lg2(set.speed); break;
     case K_DECAY: v = (set.decay - 4.0f) / 26.0f; break;
     case K_GLITCH: v = set.glitch; break;
-    case K_BUSY: v = set.busy; break;
     case K_RAIN: v = set.rain; break;
     case K_DELAY: v = set.delay; break;
     case K_TIME: v = (float)(TB_NDIVS - 1 - set.div) / (float)(TB_NDIVS - 1); break;   /* longer: further */
@@ -692,8 +705,7 @@ static void knob_turn(int32_t k, int32_t e)
     case K_TAPE: set.tape = stepf(set.tape, e, 0.02f, 0, 1); break;
     case K_SPEED: set.speed = stepx(set.speed, e, EIGHTH_OCT, 0.25f, 4); break;
     case K_DECAY: set.decay = stepf(set.decay, e, 0.5f, 4, 30); break;
-    case K_GLITCH: set.glitch = stepf(set.glitch, e, 0.02f, 0, 1); break;
-    case K_BUSY: set.busy = stepf(set.busy, e, 0.02f, 0, 1); break;
+    case K_GLITCH: set.busy = set.glitch = stepf(set.glitch, e, 0.02f, 0, 1); break;   /* one value: BUSY too */
     case K_RAIN: set.rain = stepf(set.rain, e, 0.02f, 0, 1); break;
     case K_DELAY: set.delay = stepf(set.delay, e, 0.02f, 0, 1); break;
     case K_TIME: set.div = (uint8_t)clamp((int32_t)set.div + (e > 0 ? -1 : 1), 0, TB_NDIVS - 1); break;   /* right: longer */
@@ -707,7 +719,7 @@ static void knob_turn(int32_t k, int32_t e)
     case K_TIMBRE: set.timbre = stepf(set.timbre, e, 0.02f, 0, 2); break;
     case K_MEMORY: set.keep = stepf(set.keep, e, 0.05f, 0, 0.95f); break;
     case K_MORPH: set.morph = stepx(set.morph, e, EIGHTH_OCT, 2, 120); break;
-    default: set.tempo = stepf(set.tempo, e, 1.0f, 40, 200); break;
+    default: set.tempo = stepf(set.tempo, e, 1.0f, 40, 200); break;   /* TEMPO: a BPM a step (66.6, 67.6 ...) */
     }
     knob_shown(k);
 }
@@ -719,7 +731,7 @@ static void knob_shown(int32_t k)            /* a setting changed: to the engine
     set_dirty = 1;
     ui.params_dirty = 1;
     knob_value(k, t);
-    if (k == K_TEMPO && tb_clocked()) {
+    if ((k == K_TEMPO || k == K_ARP_TEMPO) && tb_clocked()) {
         app_say("TEMPO", "MIDI CLOCK HAS IT");
         return;
     }
@@ -806,7 +818,7 @@ static void drone_pick(uint32_t kind)        /* PRESET: the drone's kind (a soun
 }
 
 /* -------------------------------------------------------------------------------- the keyboard (kb_take) --- */
-static const uint8_t KB_KNOB[KB_N] = {K_FILTER, K_EVOLVE, K_SPEED, K_TAPE, K_DECAY, K_DELAY, K_BUSY, K_GLITCH,
+static const uint8_t KB_KNOB[KB_N] = {K_FILTER, K_EVOLVE, K_SPEED, K_TEMPO, K_DECAY, K_DELAY, K_TAPE, K_GLITCH,
                                       K_REVERB, K_TICKS, K_PULSE, K_RAIN, K_CLOUD};
 static struct {
     uint8_t seq[KB_N], pad_seq[KB_PADS], wheel_seq;   /* the interrupt's counts, as last taken */
@@ -844,8 +856,7 @@ static void knob_from_cc(int32_t k, uint32_t v)   /* a count to the setting: kno
     case K_TAPE: set.tape = x; break;
     case K_DECAY: set.decay = 4.0f + 26.0f * x; break;
     case K_DELAY: set.delay = x; break;
-    case K_BUSY: set.busy = x; break;
-    case K_GLITCH: set.glitch = x; break;
+    case K_GLITCH: set.busy = set.glitch = x; break;
     case K_REVERB: set.reverb = x; break;
     case K_TICKS: set.ticks = x; break;
     case K_PULSE: set.pulse = x; break;
@@ -901,6 +912,7 @@ static void kb_frame(void)
     float was = inten;
     for (i = 0; i < KB_N; i++) {
         uint32_t v;
+        int32_t d = 0;
         if ((s = kb_seq[i]) == kb.seq[i])
             continue;
         kb.seq[i] = s;
@@ -912,9 +924,16 @@ static void kb_frame(void)
                     kb.shown[j] = 0xFFu;
                 continue;
             }
+            d = (int32_t)v - (int32_t)kb.at[i];
             kb.at[i] = (uint8_t)v;
         }
-        knob_from_cc(KB_KNOB[i], v);
+        if (KB_KNOB[i] == K_TEMPO) {         /* TEMPO: a BPM a click from where it is (66.6 BPM stays .6), not a
+                                              * count's place in 40..200 */
+            if (d)
+                knob_turn(K_TEMPO, d);
+        } else {
+            knob_from_cc(KB_KNOB[i], v);
+        }
         if (i < 8u)
             kb.shown[i] = (uint8_t)knob_cc(KB_KNOB[i]);
     }
@@ -1425,8 +1444,9 @@ static void input(void)
     } else if (e != 0) {                     /* the TEMPO */
         knob_turn(K_TEMPO, e);
     }
-#ifdef __EMSCRIPTEN__
-    speaker = 0;                             /* the browser: the computer's own speakers or headphones, a line */
+#if defined(__EMSCRIPTEN__) || FM1B_SMK
+    speaker = 0;                             /* the browser: the computer's own speakers or headphones, a line; the
+                                              * MKE-P37: no speaker in it, its jack is a line */
 #else
     speaker = (uint8_t)(plat_headphones() != 1 && !usb_rec && !spk_out());   /* nothing in the jack (or not read
                                                                  * yet), no computer recording and no Bluetooth
@@ -1727,7 +1747,7 @@ static void draw_header(uint32_t now)
     cv_rect(10, 14, 9, 8, C_OXBLOOD);
     cv_text(28, 6, &FONT_B, st, C_SOOT);
     cv_rect(220, 8, 12, 12, fl ? mix565(120, 60, 40, 200, 40, 20, fl) : C_SOOT);   /* the beat */
-    int_text((int32_t)(tb_tempo() + 0.5f), v);
+    tempo_text(tb_tempo(), v);
     x = 212 - text_w(&FONT_B, v);
     cv_text(x, 6, &FONT_B, v, C_SOOT);
     if (tb_clocked()) {
@@ -2145,6 +2165,8 @@ int app_expect(const char *what, int *got)
         *got = (int)(set.filter * 100.0f + (set.filter < 0.0f ? -0.5f : 0.5f));
     else if (!strcmp(what, "tempo"))
         *got = (int)(tb_tempo() + 0.5f);
+    else if (!strcmp(what, "tempo_x10"))
+        *got = (int)(tb_tempo() * 10.0f + 0.5f);
     else if (!strcmp(what, "clocked"))
         *got = tb_clocked();
     else if (!strcmp(what, "beats"))

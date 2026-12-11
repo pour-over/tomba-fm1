@@ -51,13 +51,14 @@ linear ⊕ cloud (CLOUD) ─┬─► dry ×(1 − REVERB) ───────
 The engine runs at 22.05 kHz and is upsampled to 44.1 kHz at the output. The pulse fades in and out with the drone
 and stops while paused or frozen. With nothing in the headphone jack (`plat_headphones()`), the output gets a 200 Hz
 highpass so the built-in speaker doesn't choke on bass; it crossfades in and out over 50 ms when you plug in or out.
+The MKE-P37 has no speaker: its output is always the full line, the highpass never on.
 While a computer records the FM-1 over USB the highpass is off: `usb_audio_channels = 4` makes `plat_usb_ch()`
 answer only then (channels 3 and 4 stay silent). The browser emulator never has it.
 
 TICKS is a glitchy hi-hat of digital ticks: six hat patterns, each with its own swing, ghost notes and levels varied
 every bar, eight-bar phrases whose last beat is a fill (rolls that speed up, triplets, stutters, a buzz, rising in
-pitch and level), half-bar fills now and then on the sixteenth, rolls into the downbeat and on single hits. BUSY sets
-how many of the ghosts and rolls play. EVOLVE moves it to another groove every four bars, now and then. Each hit is
+pitch and level), half-bar fills now and then on the sixteenth, rolls into the downbeat and on single hits. GLITCH
+(BUSY with it) sets how many of the ghosts and rolls play. EVOLVE moves it to another groove every four bars, now and then. Each hit is
 0.4–4 ms of noise held 1–3 samples or a square burst at FS/4, /6 or /8, through a one-pole highpass. GLITCH turns more
 of them into stutters (2–5 copies of the same noise, 1.4–7 ms apart), zaps (a square sweeping from near Nyquist down,
 or up, through the aliasing) and crushed bursts (three levels, held 4–12 samples, chopped on and off). The groove is
@@ -90,12 +91,12 @@ dip of 3–10 dB for 40–220 ms, duller).
 | K2 | REVERB wet 18 % (0 = OFF): the drone's send into the room, the room returned whole, so turned down it rings out. The rain goes into the room at its own level whatever REVERB is |
 | K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
 | K4 | TAPE 0 % (OFF): wow, flutter, saturation, a darker top; dropouts past 45 % |
-| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · GLITCH 40 % (0 = OFF): how many ticks stutter, zap or crush |
+| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · GLITCH 40 % (0 = OFF), the ticks' BUSY with it (one value): how many ghosts, rolls and fills play, and how many ticks stutter, zap or crush |
 | ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30; letting go takes 1.5 × it) · SPEED 1.0X (0.25–4): how fast EVOLVE and the storm move · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
 | LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
-| ARP held + K1..K4 | TICKS 0 % (OFF): their level · BUSY 35 %: ghosts, rolls, fills · RAIN 0 % (OFF): the storm's size · PULSE 0 % (OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
+| ARP held + K1..K4 | TICKS 0 % (OFF): their level · TEMPO (as ALGO) · RAIN 0 % (OFF): the storm's size · PULSE 0 % (OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
 | SELECT | MORPH 20 s (2–120): how long a new key takes |
-| ALGO | TEMPO 90 BPM (40–200): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO or SEL page it picks a device. |
+| ALGO | TEMPO 66.6 BPM at every power-on (40–200, a BPM a step; SAVE does not keep it): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO or SEL page it picks a device. |
 | PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. |
 | EDIT | Start over: the drone, the memory and the pulse go and the room rings out. Paused, it is instant, so PLAY finds silence. The next key starts afresh. |
 | HOME | The drone lets go; pressed again, the last one returns. |
@@ -123,8 +124,8 @@ pads notes 36–51 on channel 10. The same on every MIDI input (USB, TRS, Blueto
 |---|---|
 | Keys | The drone's key, as the FM-1's keys |
 | Faders 1–4 | REVERB, TICKS, PULSE, RAIN. All four down is the drone alone. |
-| Encoders 1–4 | FILTER (64 is open), EVOLVE, SPEED, TAPE |
-| Encoders 5–8 | DECAY, DELAY, BUSY, GLITCH |
+| Encoders 1–4 (top row) | FILTER (64 is open), EVOLVE, SPEED, TEMPO (a BPM a click) |
+| Encoders 5–8 (bottom row) | DECAY, DELAY, TAPE, GLITCH (with BUSY: one value) |
 | Mod wheel | CLOUD |
 | Pitch wheel | INTENSITY |
 | Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4 |
