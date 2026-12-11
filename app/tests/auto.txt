@@ -1,0 +1,118 @@
+# AUTO, the keyboard's pad 48 (app.c ap_frame), from a fresh power-on; and the echo's power-on coin toss
+wait 900
+expect auto 0
+expect div 1
+expect delay_ms 676
+# the keyboard seen (a fader between its ends), so channel 10's notes are its pads
+midi B0 42 10
+wait 50
+# AUTO with nothing sounding: it plays A3 and goes round the circle of fourths from it, 8 bars a key (28.8 s at 66.6)
+midi 99 30 64
+wait 1500
+expect auto 1
+expect auto_phase 0
+expect auto_home 57
+expect drone_note 57
+expect playing 1
+shot auto.png
+# the first drone tossed the echo's coin: dotted 1/8 (676 ms) or the triplet (300 ms); here the triplet
+expect div 4
+expect delay_ms 300
+# TIME by hand, longest first: ... 1/8, 1/8T, 1/16; and AUTO leaves it alone from then on
+press FX
+turn K3 -3
+release FX
+expect div 3
+expect delay_ms 225
+press FX
+turn K3 1
+release FX
+expect div 4
+expect delay_ms 300
+expect auto_hands 64
+# A D G C F Bb Eb Ab Db Gb B E A: a fourth up or a fifth down, whichever stays nearer home
+wait 29000
+expect drone_note 62
+expect auto_moves 1
+wait 28800
+expect drone_note 55
+wait 28800
+expect drone_note 60
+wait 28800
+expect drone_note 53
+# the settings drift meanwhile; FILTER by hand stays where the hand put it
+expect auto_drifts >10
+turn K1 -100
+expect filter_pct -100
+wait 28800
+expect drone_note 58
+expect filter_pct -100
+wait 28800
+expect drone_note 51
+wait 28800
+expect drone_note 56
+wait 28800
+expect drone_note 61
+wait 28800
+expect drone_note 54
+wait 28800
+expect drone_note 59
+wait 28800
+expect drone_note 52
+expect auto_phase 0
+wait 28800
+expect drone_note 57
+expect auto_moves 12
+expect auto_phase 1
+expect auto_thunder >2
+expect div 4
+expect filter_pct -100
+# then any key at any time, within the octave around home, a MORPH of 3..45 s
+wait 120000
+expect auto_phase 1
+expect drone_note >50
+expect drone_note <63
+expect morph_x10 >29
+expect morph_x10 <451
+shot auto_any.png
+# after 6 to 12 of those, round the circle again from wherever it is, its crossings at the MORPH AUTO began with
+wait 60000
+expect auto_circles 1
+wait 120000
+expect auto_circles 2
+expect auto_phase 0
+expect morph_x10 200
+# paused, AUTO waits
+expect drone_note 64
+tap PLAY
+wait 100
+expect playing 0
+expect auto 1
+wait 100000
+expect drone_note 64
+tap PLAY
+wait 100
+# a key played: home moves there and the circle starts again from it (G3)
+key 2 down 90
+wait 80
+key 2 up
+wait 1500
+expect drone_note 55
+expect auto_home 55
+expect auto_phase 0
+expect auto_moves 0
+wait 28800
+expect drone_note 60
+# HOME lets the drone go: AUTO stops
+tap HOME
+wait 1600
+expect drone_note -1
+expect auto 0
+# again, from the last key; the pad again stops it
+midi 99 30 64
+wait 1500
+expect auto 1
+expect auto_home 60
+midi 99 30 64
+wait 100
+expect auto 0

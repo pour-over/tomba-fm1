@@ -14,7 +14,8 @@
  *
  *   K1 FILTER (left a lowpass, the middle open, right a highpass)   K2 REVERB (wet)   K3 EVOLVE   K4 TAPE (wow,
  *              flutter, saturation, a darker top)
- *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/16)   K4 GLITCH (the
+ *   FX held:   K1 DECAY (the room's RT60)   K2 DELAY (wet)   K3 TIME (the echo: 1/4, 3/16, 1/8, 1/8T, 1/16; at
+ *              power-on 3/16 or 1/8T, a coin toss at the first drone)   K4 GLITCH (the
  *              ticks: how busy they are, ghosts, rolls and fills, and how many stutter, zap or crush: one value)
  *   ENV held:  K1 SWELL (a drone from nothing; letting go takes 1.5 times it)   K2 SPEED (EVOLVE's, and the storm's)
  *              K3 DRONE (its level)   K4 COLOR
@@ -35,7 +36,8 @@
  *           muted. Connected, again lets it go. Held a second on the list: forget the remembered one picked. The last
  *           one is connected again at power-on (SAVE keeps that) and when it drops out, unless let go by hand.
  *   A 37-key keyboard (M-VAVE's SMK-37 Pro and its kind): its faders, encoders, pads and wheels (kb_take). Any pitch
- *           wheel is INTENSITY, any mod wheel CLOUD.
+ *           wheel is INTENSITY, any mod wheel CLOUD. Its AUTO pad plays by itself (ap_frame): round the circle of
+ *           fourths from the key, then any key at any time, the settings drifting, rain and thunder coming and going.
  *   The screen: a doorway with the key in it in big dots, a flame for each part of the drone with its note under it.
  *   Whatever you touch fills the screen for a moment, large. The speaker: with nothing in the headphone jack and no
  *   computer recording over USB, nothing under ~200 Hz goes to it (fm1.toml headphones = true, usb_audio_channels). */
@@ -139,7 +141,7 @@ static void settings_defaults(void)
     set.tempo = TEMPO_HOME;
     set.seed = 7840u;
     set.octave = 0;
-    set.drone = TB_DRONE_FIFTH;
+    set.drone = TB_DRONE_CLUSTER;
     set.div = TB_DIV_DOTTED8;
     set.ble_off = 0;
     for (j = 0; j < sizeof set.dev; j++)
@@ -273,7 +275,9 @@ void app_init(void)
     if (set.bta_auto > 1u)                   /* (the padding byte of an older save, should it hold anything) */
         set.bta_auto = 0;
     set.tempo = TEMPO_HOME;                  /* power-on is always 66.6 BPM */
+    set.drone = TB_DRONE_CLUSTER;            /* and the drone a CLUSTER (PRESET and the pads change it; not kept) */
     set.busy = set.glitch;                   /* BUSY and GLITCH are one value (an older save's GLITCH) */
+    set.div = TB_DIV_DOTTED8;                /* the echo: dotted 1/8 or the triplet, a coin toss at the first drone */
     tb_init(set.seed);
     push_macros();
     tb_drone_shape(set.drone);               /* silent until the first key: it sets the drone */
@@ -481,7 +485,16 @@ static void filter_text(char *b)             /* "LP 1.0K", "OPEN", "HP 450" */
 
 static const char *const DRONE_NAME[TB_NDRONES] = {"OPEN FIFTH", "LOW PAD", "FIFTHS", "CLUSTER", "NONE"};
 static const char *const NOTE_NAME[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-static const char *const DIV_NAME[TB_NDIVS] = {"1/4", "3/16", "1/8", "1/16"};   /* the echo, a note value */
+static const char *const DIV_NAME[TB_NDIVS] = {"1/4", "3/16", "1/8", "1/16", "1/8T"};   /* the echo, a note value */
+static const uint8_t DIV_ORDER[TB_NDIVS] = {TB_DIV_QUARTER, TB_DIV_DOTTED8, TB_DIV_EIGHTH, TB_DIV_TRIPLET8,
+                                            TB_DIV_SIXTEENTH};   /* TIME's steps, longest first */
+static int32_t div_pos(uint32_t div)
+{
+    int32_t i;
+    for (i = 0; i < TB_NDIVS - 1 && DIV_ORDER[i] != div; i++)
+        ;
+    return i;
+}
 
 /* -------------------------------------------------------------------------------------------- the UI --- */
 static struct {
@@ -496,7 +509,9 @@ static struct {
 #endif
     uint8_t page;                            /* 0 the four; FX, ENV, LFO or ARP held: 1, 2, 3, 4 */
     uint8_t params_dirty, had_drone, speaker, was_zoom;
+    uint8_t time_tossed, time_hand;          /* the echo's power-on coin toss done; TIME set by hand before it */
     int16_t last_drone;                      /* the drone's note the screen last knew */
+    int16_t last_key;                        /* the last drone's note (-1: none since power-on) */
     uint32_t frame_n, params_at;
     uint32_t beat_seen, beat_at;             /* the pulse's beats counted; when the last one fell */
     float glow;                              /* the drone's level, eased: the doorway's light */
@@ -542,13 +557,21 @@ void app_say(const char *a, const char *b)   /* a message: it fills the screen a
     announce(ui.msg[0], ui.msg[1]);
 }
 
+static int ap_on(void);
 static void speak(void)                      /* a screen reader that has just started listening hears the state */
 {
-    char t[96], v[12];
+    char t[112], v[12];
     if (ann_on() && ann_where()) {
+        int d = tb_drone_note();
         t[0] = 0;
         text_cat(t, APP_NAME ". ");
+        if (ap_on())
+            text_cat(t, "AUTO. ");
         text_cat(t, DRONE_NAME[set.drone]);
+        if (d >= 0) {
+            text_cat(t, " IN ");
+            text_cat(t, NOTE_NAME[d % 12]);
+        }
         text_cat(t, ". REVERB ");
         pct_text(set.reverb, v);
         text_cat(t, v);
@@ -653,7 +676,7 @@ static float knob_norm(int32_t k)            /* where its bar reaches, 0..1 (the
     case K_GLITCH: v = set.glitch; break;
     case K_RAIN: v = set.rain; break;
     case K_DELAY: v = set.delay; break;
-    case K_TIME: v = (float)(TB_NDIVS - 1 - set.div) / (float)(TB_NDIVS - 1); break;   /* longer: further */
+    case K_TIME: v = (float)(TB_NDIVS - 1 - div_pos(set.div)) / (float)(TB_NDIVS - 1); break;   /* longer: further */
     case K_PULSE: v = set.pulse; break;
     case K_SWELL: v = lg2(set.swell / 0.5f) / lg2(60.0f); break;
     case K_TICKS: v = set.ticks; break;
@@ -708,7 +731,7 @@ static void knob_turn(int32_t k, int32_t e)
     case K_GLITCH: set.busy = set.glitch = stepf(set.glitch, e, 0.02f, 0, 1); break;   /* one value: BUSY too */
     case K_RAIN: set.rain = stepf(set.rain, e, 0.02f, 0, 1); break;
     case K_DELAY: set.delay = stepf(set.delay, e, 0.02f, 0, 1); break;
-    case K_TIME: set.div = (uint8_t)clamp((int32_t)set.div + (e > 0 ? -1 : 1), 0, TB_NDIVS - 1); break;   /* right: longer */
+    case K_TIME: set.div = DIV_ORDER[clamp(div_pos(set.div) + (e > 0 ? -1 : 1), 0, TB_NDIVS - 1)]; break;   /* right: longer */
     case K_PULSE: set.pulse = stepf(set.pulse, e, 0.02f, 0, 1); break;
     case K_SWELL: set.swell = stepx(set.swell, e, EIGHTH_OCT, 0.5f, 30); break;
     case K_TICKS: set.ticks = stepf(set.ticks, e, 0.02f, 0, 1); break;
@@ -724,9 +747,13 @@ static void knob_turn(int32_t k, int32_t e)
     knob_shown(k);
 }
 
+static void ap_hand(uint32_t bit);
 static void knob_shown(int32_t k)            /* a setting changed: to the engine, and the screen shows it, large */
 {
     char t[12];
+    ap_hand(1u << k);
+    if (k == K_TIME)
+        ui.time_hand = 1;
     push_macros();
     set_dirty = 1;
     ui.params_dirty = 1;
@@ -807,14 +834,255 @@ static void act_save(void)
         app_say("SAVE", "FAILED");
     }
 }
+#define AP_KIND (1u << 31)                   /* (ap_hand: the drone's kind) */
 static void drone_pick(uint32_t kind)        /* PRESET: the drone's kind (a sounding one morphs into it) */
 {
+    ap_hand(AP_KIND);
     set.drone = (uint8_t)kind;
     set_dirty = 1;
     if (tb_drone_note() >= 0)
         summon();
     tb_drone_shape(set.drone);
     app_say("DRONE", DRONE_NAME[set.drone]);
+}
+
+/* ------------------------------------------------------------------------------------ AUTO (a pad) --- */
+/* AUTO plays by itself. From the key sounding (or A, with none), round the circle of fourths: each key a fourth up or a
+ * fifth down, whichever stays nearer home, twelve of them and home again, each held 8 bars (longer when MORPH is: the
+ * crossing and a few seconds more) with the MORPH AUTO started with. Then any key, at any time: 3 to 20 bars, a MORPH
+ * of 3 to 45 s, for 6 to 12 keys; then round the circle again from wherever it is, and so on. All the while the
+ * settings drift (one every few seconds glides to somewhere new over 8 to 24 s; TICKS, PULSE, RAIN and TAPE are now
+ * and then off), the drone's kind and the echo's time change now and then, and thunder comes (often in rain, now and
+ * then without). TEMPO, VOLUME, SWELL, MEMORY and the drone's level stay the player's. A setting touched by hand is
+ * left alone until AUTO starts again; a key played moves home there and goes round the circle from it; letting the
+ * drone go (its key, HOME, START OVER) stops AUTO. Paused or frozen, AUTO waits. Not saved: power-on is not AUTO */
+typedef struct {
+    float *v;
+    float lo, hi, off;                       /* its range; the chance a new place is off (0) */
+    uint8_t k;                               /* its knob (ap_hand's bit) */
+} ap_par_t;
+static const ap_par_t AP_PAR[] = {
+    {&set.filter, -0.6f, 0.1f, 0.0f, K_FILTER},   {&set.reverb, 0.12f, 0.55f, 0.0f, K_REVERB},
+    {&set.evolve, 0.3f, 0.9f, 0.0f, K_EVOLVE},    {&set.tape, 0.05f, 0.45f, 0.4f, K_TAPE},
+    {&set.decay, 8.0f, 26.0f, 0.0f, K_DECAY},     {&set.delay, 0.15f, 0.6f, 0.15f, K_DELAY},
+    {&set.glitch, 0.1f, 0.75f, 0.0f, K_GLITCH},   {&set.speed, 0.5f, 2.0f, 0.0f, K_SPEED},
+    {&set.color, 0.1f, 0.6f, 0.0f, K_COLOR},      {&set.strength, 0.6f, 0.95f, 0.0f, K_CLOUD},
+    {&set.structure, 0.4f, 0.9f, 0.0f, K_STRUCTURE}, {&set.timbre, 0.8f, 1.8f, 0.0f, K_TIMBRE},
+    {&set.ticks, 0.1f, 0.55f, 0.35f, K_TICKS},    {&set.pulse, 0.15f, 0.6f, 0.35f, K_PULSE},
+    {&set.rain, 0.1f, 0.85f, 0.3f, K_RAIN},
+};
+#define AP_NPAR (sizeof AP_PAR / sizeof AP_PAR[0])
+static struct {
+    uint8_t on, phase, moves, left;          /* phase 0: the circle (moves of 12); 1: any key (left before the next
+                                              * circle) */
+    uint32_t circles;                        /* circles begun (for the simulator) */
+    float morph0;                            /* the MORPH AUTO started with: the circle's */
+    int16_t home, note;                      /* the circle's home; the key AUTO last played */
+    uint32_t r;                              /* its own PRNG */
+    uint32_t t, last;                        /* AUTO's clock, ms (stopped while paused or frozen); the frame's */
+    uint32_t key_due, mid_due, par_due, thunder_due, key_at;   /* (t; key_at: plat_ms) */
+    uint32_t hands;                          /* settings touched by hand (bits: K_*, AP_KIND) */
+    uint32_t thunders, drifts;               /* (counted, for the simulator) */
+    uint8_t moving[AP_NPAR];
+    float to[AP_NPAR], rate[AP_NPAR];        /* each drift's goal, and its step a ms */
+} ap;
+
+static float ex2(float y);
+static void ap_hand(uint32_t bit) { ap.hands |= bit; }
+static int ap_on(void) { return ap.on; }
+static uint32_t ap_rnd(void)
+{
+    ap.r ^= ap.r << 13;
+    ap.r ^= ap.r >> 17;
+    ap.r ^= ap.r << 5;
+    return ap.r;
+}
+static float ap_uni(float lo, float hi) { return lo + (hi - lo) * (float)(ap_rnd() >> 8) * (1.0f / 16777216.0f); }
+static uint32_t ap_bars_ms(float bars) { return (uint32_t)(bars * 240000.0f / tb_tempo()); }
+
+static void ap_key(int32_t note)             /* a key, as a hand would play it (never the drone's own: that lets go) */
+{
+    if (note == tb_drone_note())
+        return;
+    summon();
+    tb_note_on((int)note, 0.75f);
+    ap.note = (int16_t)note;
+    ap.key_at = plat_ms() | 1u;
+}
+static void ap_next_due(void)                /* when the next key comes; the drone's kind and the echo between */
+{
+    uint32_t hold;
+    if (ap.phase == 0) {
+        float m = set.morph * 1000.0f + 6000.0f;
+        hold = ap_bars_ms(8.0f);
+        if ((float)hold < m)
+            hold = (uint32_t)m;
+    } else {
+        if (!(ap.hands & 1u << K_MORPH))     /* any time: a MORPH of 3..45 s (even on a log scale) */
+            set.morph = 3.0f * ex2(ap_uni(0.0f, 3.907f));
+        hold = ap_bars_ms((float)(3u + ap_rnd() % 18u));
+        if ((float)hold < set.morph * 1000.0f + 3000.0f)
+            hold = (uint32_t)(set.morph * 1000.0f + 3000.0f);
+        push_macros();
+    }
+    ap.key_due = ap.t + hold;
+    ap.mid_due = ap.t + hold / 2u;
+}
+static void ap_circle(int32_t from)          /* home here: round the circle of fourths from it */
+{
+    ap.home = ap.note = (int16_t)from;
+    ap.phase = 0;
+    ap.moves = 0;
+    ap.circles++;
+    if (!(ap.hands & 1u << K_MORPH) && set.morph != ap.morph0) {   /* the circle's crossings: the MORPH it began with */
+        set.morph = ap.morph0;
+        push_macros();
+    }
+    ap_next_due();
+}
+static void ap_toggle(void)
+{
+    uint32_t i;
+    int32_t d = tb_drone_note();
+    if (ap.on) {
+        ap.on = 0;
+        app_say("AUTO", "OFF");
+        return;
+    }
+    ap.on = 1;
+    ap.hands = 0;
+    ap.r = (plat_ms() * 2654435761u ^ set.seed * 40503u) | 1u;
+    ap.t = 0;
+    ap.last = plat_ms();
+    ap.thunders = ap.drifts = ap.circles = 0;
+    ap.morph0 = set.morph;
+    for (i = 0; i < AP_NPAR; i++)
+        ap.moving[i] = 0;
+    ap.par_due = 1500u;
+    ap.thunder_due = 20000u + ap_rnd() % 40000u;
+    if (d < 0) {                             /* nothing sounding: AUTO plays the first key (the last drone's, or A) */
+        int32_t n = ui.last_key >= 0 ? ui.last_key : 57 + 12 * set.octave;
+        ap_key(n);
+        ap_circle(n);
+    } else {
+        summon();
+        ap.key_at = plat_ms() | 1u;
+        ap_circle(d);
+    }
+    app_say("AUTO", "ROUND THE FOURTHS");
+}
+
+static void ap_settings(uint32_t dt)
+{
+    uint32_t i;
+    int moved = 0;
+    if ((int32_t)(ap.t - ap.par_due) >= 0) { /* one setting to somewhere new */
+        i = ap_rnd() % AP_NPAR;
+        if (!(ap.hands & 1u << AP_PAR[i].k)) {
+            const ap_par_t *p = &AP_PAR[i];
+            float to = ap_uni(0.0f, 1.0f) < p->off ? 0.0f : ap_uni(p->lo, p->hi), d = to - *p->v;
+            ap.to[i] = to;
+            ap.rate[i] = (d < 0.0f ? -d : d) / ap_uni(8000.0f, 24000.0f);
+            ap.moving[i] = 1;
+            ap.drifts++;
+        }
+        ap.par_due = ap.t + 3000u + ap_rnd() % 6000u;
+    }
+    for (i = 0; i < AP_NPAR; i++) {
+        float *v, step;
+        if (!ap.moving[i])
+            continue;
+        if (ap.hands & 1u << AP_PAR[i].k) {  /* a hand took it */
+            ap.moving[i] = 0;
+            continue;
+        }
+        v = AP_PAR[i].v;
+        step = ap.rate[i] * (float)dt;
+        if (*v < ap.to[i] - step)
+            *v += step;
+        else if (*v > ap.to[i] + step)
+            *v -= step;
+        else {
+            *v = ap.to[i];
+            ap.moving[i] = 0;
+        }
+        moved = 1;
+    }
+    if (moved) {
+        set.busy = set.glitch;               /* (one value) */
+        push_macros();
+        set_dirty = 1;
+        ui.params_dirty = 1;
+    }
+}
+
+static void ap_frame(uint32_t now)
+{
+    uint32_t dt = (int32_t)(now - ap.last) > 0 ? now - ap.last : 0u;   /* (signed: a pad acted on during this frame
+                                              * stamps plat_ms, a little after the frame's own now) */
+    int32_t d = tb_drone_note();
+    ap.last = now;
+    if (!ap.on)
+        return;
+    if ((int32_t)(now - ap.key_at) > 1000) { /* (a key AUTO played has had a moment to sound) */
+        if (d < 0) {                         /* the drone let go: AUTO stops */
+            ap.on = 0;
+            app_say("AUTO", "OFF");
+            return;
+        }
+        if (d != ap.note) {                  /* a key played: home moves there, round the circle again */
+            ap.key_at = now | 1u;
+            ap_circle(d);
+        }
+    }
+    if (!tb_playing() || tb_frozen())        /* paused or frozen: AUTO waits */
+        return;
+    if (dt > 200u)
+        dt = 200u;
+    ap.t += dt;
+    ap_settings(dt);
+    if ((int32_t)(ap.t - ap.thunder_due) >= 0) {   /* thunder: often in rain, now and then without */
+        tb_thunder(ap_uni(0.15f, 1.0f));
+        ap.thunders++;
+        ap.thunder_due = ap.t + (set.rain >= 0.3f ? 12000u + ap_rnd() % 38000u : 60000u + ap_rnd() % 140000u);
+    }
+    if (ap.mid_due && (int32_t)(ap.t - ap.mid_due) >= 0) {   /* between keys: the kind, the echo, now and then */
+        uint32_t x = ap_rnd() % 100u;
+        ap.mid_due = 0;
+        if (x < 25u && !(ap.hands & AP_KIND)) {
+            set.drone = (uint8_t)((set.drone + 1u + ap_rnd() % (TB_DRONE_NONE - 1u)) % TB_DRONE_NONE);
+            tb_drone_shape(set.drone);
+            set_dirty = 1;
+        } else if (x < 40u && !(ap.hands & 1u << K_TIME)) {
+            static const uint8_t DIVS[3] = {TB_DIV_DOTTED8, TB_DIV_TRIPLET8, TB_DIV_EIGHTH};
+            set.div = DIVS[ap_rnd() % 3u];
+            push_macros();
+            set_dirty = 1;
+        }
+        ui.params_dirty = 1;
+    }
+    if ((int32_t)(ap.t - ap.key_due) >= 0) { /* the next key */
+        int32_t n;
+        if (ap.phase == 1 && !ap.left) {     /* enough of any key: round the circle again, from here */
+            ap_circle(ap.note);
+            app_say("AUTO", "ROUND THE FOURTHS");
+        }
+        if (ap.phase == 0) {                 /* a fourth up or a fifth down: whichever stays nearer home */
+            int32_t up = ap.note + 5, dn = ap.note - 7;
+            n = (up - ap.home < ap.home - dn) ? up : dn;
+            if (++ap.moves >= 12u) {         /* home again: any key at any time, for 6 to 12 of them */
+                ap.phase = 1;
+                ap.left = (uint8_t)(6u + ap_rnd() % 7u);
+                app_say("AUTO", "ANY KEY, ANY TIME");
+            }
+        } else {                             /* any other key, within the octave around home */
+            int32_t pc = (ap.note % 12 + 1 + (int32_t)(ap_rnd() % 11u)) % 12, lo = ap.home - 6;
+            n = lo + ((pc - lo % 12 + 24) % 12);
+            ap.left--;
+        }
+        ap_key(n);
+        ap_next_due();
+    }
 }
 
 /* -------------------------------------------------------------------------------- the keyboard (kb_take) --- */
@@ -882,7 +1150,7 @@ static void tap_tempo(void)                  /* TAP: the tempo from the last tap
     knob_shown(K_TEMPO);
 }
 
-/* the pads, as they lie: top row 40 41 42 43 | 48 49 50 51, bottom row 36 37 38 39 | 44 45 46 47 */
+/* the pads, as they lie: top row 40 41 42 43 | 48 49 50 51, bottom row 36 37 38 39 | 44 45 46 47 (48: AUTO) */
 static void kb_pad(uint32_t note, uint32_t vel)
 {
     switch (note) {
@@ -898,7 +1166,8 @@ static void kb_pad(uint32_t note, uint32_t vel)
     case 45: act_seed(); break;
     case 46: tap_tempo(); break;
     case 47: act_save(); break;
-    default:                                 /* 48..51: the echo, 1/16 1/8 3/16 1/4 */
+    case 48: ap_toggle(); break;             /* AUTO */
+    default:                                 /* 49..51: the echo, 1/8 3/16 1/4 */
         set.div = (uint8_t)(TB_DIV_SIXTEENTH - (note - 48u));
         knob_shown(K_TIME);
         break;
@@ -1745,7 +2014,12 @@ static void draw_header(uint32_t now)
     cv_rect(8, 7, 13, 3, C_OXBLOOD);         /* the mark: a keystone */
     cv_rect(9, 10, 11, 4, C_OXBLOOD);
     cv_rect(10, 14, 9, 8, C_OXBLOOD);
-    cv_text(28, 6, &FONT_B, st, C_SOOT);
+    x = 28;
+    if (ap.on) {                             /* AUTO playing: its word before the drone's kind */
+        cv_text(x, 6, &FONT_B, "AUTO", C_OXBLOOD);
+        x += text_w(&FONT_B, "AUTO") + 6;
+    }
+    cv_text(x, 6, &FONT_B, st, C_SOOT);
     cv_rect(220, 8, 12, 12, fl ? mix565(120, 60, 40, 200, 40, 20, fl) : C_SOOT);   /* the beat */
     tempo_text(tb_tempo(), v);
     x = 212 - text_w(&FONT_B, v);
@@ -1760,6 +2034,87 @@ static void draw_header(uint32_t now)
     if (spk_out())
         cv_rect(x - 10, 12, 6, 6, RGB(60, 90, 150));   /* Bluetooth audio: a blue dot while the speaker plays */
     cv_blit(0, 0);
+}
+
+/* AUTO's own figure: a wraith in the doorway, one bit deep as the old castle games drew them, at 2 pixels a dot. Its
+ * arms rise on each beat (PULSE on or off); while the key moves it fades through itself and drifts across the
+ * doorway, all but its eyes, which take the drone's glow. The key is carved in the keystone meanwhile */
+#define GH_H 39
+static const uint32_t GH[2][3][GH_H] = {   /* (decimal: the build takes 0x0001xxxx for registers) bit 31 the left; the planes: 1 black, 2 white, 3 shade, 4 eye */
+    {   /* arms down */
+        {49152u, 73728u, 139264u, 266240u, 530432u, 1051648u, 2100224u, 2344448u,
+         4711936u, 5240576u, 4822784u, 5093120u, 5240576u, 4712192u, 8635264u, 50332128u,
+         201326712u, 268435468u, 545526022u, 1166283154u, 1434719147u, 3061977965u, 1224870802u, 16911104u,
+         8521472u, 8457728u, 4262912u, 4201472u, 2103296u, 2109440u, 1060864u, 1073152u,
+         548864u, 286720u, 157696u, 95232u, 75776u, 36864u, 24576u},
+        {0u, 49152u, 114688u, 253952u, 520192u, 1046528u, 2095104u, 1850368u,
+         3677184u, 3149312u, 3149312u, 3149312u, 3149312u, 3677696u, 8142592u, 16777088u,
+         67108832u, 268435448u, 528215804u, 1048309372u, 712765014u, 1232989842u, 16643840u, 16643584u,
+         8257024u, 8321024u, 4126720u, 4192256u, 2093056u, 2088960u, 1040384u, 1032192u,
+         507904u, 245760u, 114688u, 51200u, 61440u, 24576u, 0u},
+        {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u, 0u, 417792u, 147456u, 0u, 0u, 0u, 0u,
+         0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    },
+    {   /* arms up: on the beat */
+        {49152u, 73728u, 139264u, 266240u, 530432u, 1051648u, 2100224u, 2344448u,
+         4711936u, 5240576u, 4822784u, 5093120u, 1229977490u, 3066554221u, 1434698667u, 1157628306u,
+         536870918u, 268435468u, 201592952u, 50598368u, 8655744u, 8524544u, 16911232u, 16911104u,
+         8521472u, 8457728u, 4262912u, 4201472u, 2103296u, 2109440u, 1060864u, 1073152u,
+         1097728u, 2326528u, 5177344u, 5931008u, 2949120u, 1179648u, 786432u},
+        {0u, 49152u, 114688u, 253952u, 520192u, 1046528u, 2095104u, 1850368u,
+         3677184u, 3149312u, 3149312u, 3149312u, 3149312u, 1228414610u, 712785494u, 1056964476u,
+         536870908u, 268435448u, 66842592u, 16510848u, 8121856u, 8252928u, 16643840u, 16643584u,
+         8257024u, 8321024u, 4126720u, 4192256u, 2093056u, 2088960u, 1040384u, 1032192u,
+         1015808u, 1966080u, 3670016u, 3211264u, 1703936u, 786432u, 0u},
+        {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u, 0u, 417792u, 147456u, 0u, 0u, 0u, 0u,
+         0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u,
+         0u, 0u, 0u, 0u, 0u, 0u, 0u},
+    },
+};
+static void draw_wraith(int32_t sy, int32_t h, uint32_t now, int32_t d, int32_t p, int32_t lit, int frozen)
+{
+    static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    int32_t m = p >= 256 ? 0 : p < 128 ? p : 256 - p;   /* 0..128: how far into a move */
+    int32_t a = 256 - m * 5 / 4, r, x;       /* (mid-move: 96, a third of it there) */
+    int fr = ui.beat_at && now - ui.beat_at < 260u && tb_playing() && !frozen;
+    int32_t x0 = AX - 32 + tri8(now / 23u + 64u) * 2 / 64 + ((d & 1) ? m : -m) * 8 / 128;
+    int32_t y0 = 48 + tri8(now / 14u) * 3 / 64;
+    uint16_t wh = frozen ? RGB(200, 226, 250) : RGB(236, 238, 240), bk = RGB(6, 5, 4);
+    uint16_t ey = frozen ? mix565(60, 100, 140, 190, 235, 255, lit) : mix565(150, 50, 10, 255, 170, 80, lit);
+    for (r = 0; r < GH_H; r++) {
+        int32_t y = y0 + 2 * r;
+        uint32_t b0 = GH[fr][0][r], b1 = GH[fr][1][r], b2 = GH[fr][2][r];
+        if (y + 2 <= sy || y >= sy + h || !(b0 | b1 | b2))
+            continue;
+        for (x = 0; x < 32; x++) {
+            uint32_t bit = 1u << (31 - x);
+            int c = (b0 & bit ? 1 : 0) | (b1 & bit ? 2 : 0) | (b2 & bit ? 4 : 0);
+            if (!c || (c == 3 && ((x + r) & 1)))   /* (the shade: every other dot) */
+                continue;
+            if (c != 4 && a < 256 && BAYER[(r & 3) * 4 + (x & 3)] * 16 + 8 >= a)
+                continue;
+            cv_rect(x0 + 2 * x, y, 2, 2, c == 4 ? ey : c == 1 ? bk : wh);
+        }
+    }
+}
+static void carve_key(int32_t d)             /* the key cut into the keystone, its sharp smaller at the shoulder */
+{
+    const char *nn = NOTE_NAME[d % 12];
+    const uint8_t *g = dm_glyph(nn[0]), *gs = dm_glyph('#');
+    int32_t i, j, x0 = nn[1] == '#' ? AX - 7 : AX - 5, y0 = ARCH_TOP - 2;
+    uint16_t c = RGB(40, 30, 24);
+    for (j = 0; j < 7; j++)
+        for (i = 0; i < 5; i++) {
+            if (g && g[j] >> (4 - i) & 1)
+                cv_rect(x0 + 2 * i, y0 + 2 * j, 2, 2, c);
+            if (nn[1] == '#' && gs[j] >> (4 - i) & 1)
+                cv_pset(x0 + 11 + i, y0 + j, c);
+        }
 }
 
 static void draw_scene(uint32_t now)
@@ -1818,7 +2173,10 @@ static void draw_scene(uint32_t now)
             cv_rect(AX - hw, y, 2 * hw + 1, 1, mix565(140, 128, 110, 250, 120, 60, flash));
         }
         cv_rect(0, FLOOR, 240, 2, C_STONE);  /* the floor */
-        if (d >= 0) {
+        if (ap.on && d >= 0) {               /* AUTO: the wraith, the key in the keystone */
+            carve_key(d);
+            draw_wraith(sy, h, now, d, p256, 110 + gl * 146 / 256, frozen);
+        } else if (d >= 0) {
             draw_key(d, from, p256, 110 + gl * 146 / 256, frozen);
         } else {                             /* the invitation, breathing */
             uint32_t q = now % 3000u;
@@ -2035,8 +2393,10 @@ void app_ui_init(void)
 #endif
     arch_init();
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    ui.last_drone = -1;
+    ui.last_drone = ui.last_key = -1;
     ui.zoom_k = -1;
+    ui.time_tossed = ui.time_hand = 0;       /* (the simulator's reboot keeps the app's memory) */
+    ap.on = 0;
     ui.speaker = 0xFFu;
     ui.params_dirty = 1;
     ui.spk_up = ui.spk_page = ui.spk_user = ui.spk_tries = 0;   /* (Bluetooth audio off at a boot: the simulator's
@@ -2066,7 +2426,18 @@ void app_frame(void)
     ble_frame();
     spk_frame();
     kb_frame();
+    ap_frame(now);
     d = tb_drone_note();
+    if (d >= 0 && !ui.time_tossed) {         /* the first drone since power-on: the echo's coin toss (a hand's
+                                              * timing), unless TIME was set by hand already */
+        ui.time_tossed = 1;
+        if (!ui.time_hand) {
+            set.div = (now * 2654435761u) >> 31 ? TB_DIV_TRIPLET8 : TB_DIV_DOTTED8;
+            push_macros();
+        }
+    }
+    if (d >= 0)
+        ui.last_key = (int16_t)d;
     if (d != ui.last_drone) {                /* the drone came, moved or went: said (the screen shows it) */
         if (d >= 0)
             announce(ui.last_drone >= 0 ? "TO" : "DRONE", NOTE_NAME[d % 12]);
@@ -2131,6 +2502,25 @@ int app_expect(const char *what, int *got)
         *got = (int)(set.delay * 100.0f + 0.5f);
     else if (!strcmp(what, "div"))
         *got = set.div;
+    else if (!strcmp(what, "auto"))          /* AUTO: on; its phase (0 the circle, 1 anywhere); moves round the
+                                              * circle; its home key; thunder it struck; settings it moved */
+        *got = ap.on;
+    else if (!strcmp(what, "auto_phase"))
+        *got = ap.phase;
+    else if (!strcmp(what, "auto_moves"))
+        *got = ap.moves;
+    else if (!strcmp(what, "auto_circles"))
+        *got = (int)ap.circles;
+    else if (!strcmp(what, "auto_home"))
+        *got = ap.home;
+    else if (!strcmp(what, "auto_thunder"))
+        *got = (int)ap.thunders;
+    else if (!strcmp(what, "auto_drifts"))
+        *got = (int)ap.drifts;
+    else if (!strcmp(what, "auto_hands"))
+        *got = (int)(ap.hands & 0x7FFFFFFFu);
+    else if (!strcmp(what, "morph_x10"))
+        *got = (int)(set.morph * 10.0f + 0.5f);
     else if (!strcmp(what, "delay_ms"))
         *got = (int)(tb_delay_ms() + 0.5f);
     else if (!strcmp(what, "pulse_pct"))

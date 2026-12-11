@@ -3,7 +3,7 @@
 # boot: silent, waiting for the first key; the defaults (nothing in the jack: the speaker)
 wait 900
 expect playing 1
-expect drone 0
+expect drone 3
 expect drone_note -1
 expect voices 0
 expect reverb_pct 18
@@ -33,6 +33,8 @@ wait 1500
 expect drone_note 57
 expect voices 5
 expect lit 16
+# the first drone tossed the echo's coin (auto.txt: the triplet): here dotted 1/8
+expect div 1
 wav boot.wav
 wait 3000
 wavstop
@@ -147,19 +149,20 @@ turn ALGO 30
 wait 30
 expect tempo_x10 1096
 expect delay_ms 547
-# PRESET: the sounding drone morphs into another kind; four kinds (NONE is not among them)
+# PRESET: the sounding drone (a CLUSTER, as at every power-on) morphs into another kind; four kinds, round (NONE is
+# not among them)
 turn PRESET 1
 wait 50
-expect drone 1
+expect drone 0
 expect drone_note 64
 expect zoom -1
 shot zoom_preset.png
 turn PRESET -2
 wait 50
-expect drone 3
+expect drone 2
 turn PRESET 1
 wait 50
-expect drone 0
+expect drone 3
 # the drone's key again: it lets go; the next key (C4, key 7) sets a new one
 key 11 down 90
 wait 30
@@ -442,17 +445,18 @@ wait 1000
 expect playing 1
 expect drone_note -1
 expect voices 0
-# SAVE keeps it across a power cycle (and the power-on is silent again)
+# SAVE keeps it across a power cycle (and the power-on is silent again, a CLUSTER whatever was saved)
 tap SAVE
 wait 30
 expect dirty 0
 reboot
 wait 900
-expect drone 0
+expect drone 3
 expect drone_note -1
 expect decay 16
 expect delay_pct 40
-expect div 0
+# TIME is not kept: dotted 1/8 at power-on, until the first drone's coin toss
+expect div 1
 expect pulse_pct 44
 expect evolve_pct 70
 expect speed_x10 20
@@ -679,13 +683,13 @@ expect busy_pct 23
 midi B2 01 7F
 wait 50
 expect cloud_pct 100
-# the pads: the drone's kinds (top row, left), the echo's note value (top row, right), TAP TEMPO
+# the pads: the drone's kinds (top row, left), AUTO and the echo's note value (top row, right), TAP TEMPO
 midi 99 2A 64
 wait 50
 expect drone 2
-midi 99 30 64
+midi 99 31 64
 wait 50
-expect div 3
+expect div 2
 midi 99 33 64
 wait 50
 expect div 0

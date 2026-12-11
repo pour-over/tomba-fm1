@@ -1188,7 +1188,7 @@ static uint32_t dl_w;
 static float dl_mix = 0.5f, dl_fb = 0.45f, dl_t, k_dlt;
 static float dl_dry = 1.0f, dl_wet, dl_lp, dl_hpx, dl_hpy;
 static uint8_t dl_div = TB_DIV_DOTTED8;
-static const float DIV_BEATS[TB_NDIVS] = {1.0f, 0.75f, 0.5f, 0.25f};
+static const float DIV_BEATS[TB_NDIVS] = {1.0f, 0.75f, 0.5f, 0.25f, 1.0f / 3.0f};
 #define DL_LP_K 0.7226f                      /* one-pole lowpass at 4.5 kHz */
 #define DL_HP_K 0.9582f                      /* one-pole highpass at 150 Hz */
 static float delay_target(void)
@@ -1585,6 +1585,8 @@ static void ticks_reset(void)
  * sounds and plays. The rain is heard only through the room, all of it, whatever REVERB is; the thunder's rumble
  * stays dry (the room takes nothing under 300 Hz) and its crack goes into the room */
 #define RN_WET 0.8f                          /* the rain into the room: as loud as 1.1's dry rain (tools/render.c storm) */
+#define RN_TOP 0.5533f                       /* the storm's own loudness eased at the top: at its fullest 7 dB down
+                                              * (1 - RN_TOP), at half 1.3, light rain as it was (1.3.3) */
 #define TH_ROOM 1.0f                         /* the crack into the room */
 #define RN_NT 6                              /* taps ringing at once */
 #define RN_NB 6                              /* bubbles */
@@ -1602,6 +1604,7 @@ static float rrnd(void)
 static float rbip(void) { return 2.0f * rrnd() - 1.0f; }
 static float rn_sqrt(float x) { return x > 1e-12f ? exp2_(0.5f * log2_(x)) : 0.0f; }
 static float rn_amt, rn_gate, rn_s, rn_st, rn_gust, rn_gust_t, k_rgate, k_gust;   /* RAIN; the storm now, its aim */
+static float rn_g = 1.0f;                    /* (RN_TOP's gain now, a block's) */
 static float rn_mood = 1.0f;                 /* the front's: a lull 0.3, steady rain 1, a squall 1.8 */
 static uint32_t rn_front, rn_gust_n, rn_gap;
 static float rn_wp, rn_wamp, rn_wk, rn_bal, rn_ramp, rn_tp, rn_tamp, rn_bp, rn_bamp;   /* this block's rain */
@@ -1691,6 +1694,7 @@ static void rain_block(void)
     rn_gust += (rn_gust_t - rn_gust) * k_gust;
     i = clampf(rn_s * (1.0f + 0.35f * rn_gust), 0.0f, 1.0f);
     f = minf(1.0f, 8.0f * rn_s) * rn_gate;   /* (in from nothing) */
+    rn_g = 1.0f - RN_TOP * i * i;
     rn_wp = (1200.0f + 8500.0f * i * (0.4f + 0.6f * i)) / FS;   /* dense even when light: a fine hiss of drops */
     rms = (0.008f + 0.055f * i) * f;
     rn_wamp = rms * 1.6f / rn_sqrt(rn_wp * (1.0f / 7.0f));
@@ -1793,8 +1797,8 @@ static inline void rain_tick(float *l, float *r)
             tl += y * rn_b[k].gl;
             tr += y * rn_b[k].gr;
         }
-    sl = RN_WET * (ol + tl);                 /* the rain: all of it into the room, none dry */
-    sr = RN_WET * (orr + tr);
+    sl = RN_WET * rn_g * (ol + tl);          /* the rain: all of it into the room, none dry */
+    sr = RN_WET * rn_g * (orr + tr);
     ol = orr = 0.0f;
     if (th_on) {                             /* the thunder: low and wide, a growl over it; the crack into the room */
         float cn = rbip(), a = 0.6f * cn + 0.4f * rbip(), b = 0.6f * cn + 0.4f * rbip(), ya, yb;

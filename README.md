@@ -73,8 +73,8 @@ dies), and thunder: up to 2.5 strikes a minute once it pours, 18 s apart at leas
 room, then 3–8 peals of low noise (a lowpass at 70–300 Hz and a growl at 180–500 Hz) rolling over several seconds.
 The storm moves in fronts every 20–70 s: a lull, steady rain or a squall, as far from RAIN as EVOLVE lets it, as fast
 as SPEED; gusts move its level, brightness and balance. With RAIN up, some of the ticks become water drops. The rain
-is heard only through the room, 100 % wet, at the same level whatever REVERB is (and as loud as 1.1's dry rain:
-−35, −28 and −21 dBFS RMS at 20, 50 and 100 %); the thunder's rumble stays dry, since the room takes nothing under
+is heard only through the room, 100 % wet, at the same level whatever REVERB is: −35, −30 and −28 dBFS RMS at 20, 50
+and 100 % (eased at the top: a full storm is 6.6 dB under 1.3.2's, a light one as it was); the thunder's rumble stays dry, since the room takes nothing under
 300 Hz, and its crack goes into the room. The rain has its own random numbers, so the drone's weather is the same with
 or without it.
 
@@ -91,13 +91,13 @@ dip of 3–10 dB for 40–220 ms, duller).
 | K2 | REVERB wet 18 % (0 = OFF): the drone's send into the room, the room returned whole, so turned down it rings out. The rain goes into the room at its own level whatever REVERB is |
 | K3 | EVOLVE 50 % (0 = still): how far the parts drift and how often one is traded |
 | K4 | TAPE 0 % (OFF): wow, flutter, saturation, a darker top; dropouts past 45 % |
-| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME 3/16 (the echo's note value: 1/16, 1/8, 3/16 = dotted 1/8, 1/4; right = longer) · GLITCH 40 % (0 = OFF), the ticks' BUSY with it (one value): how many ghosts, rolls and fills play, and how many ticks stutter, zap or crush |
+| FX held + K1..K4 | DECAY 14 s (the room's RT60, 4–30) · DELAY wet 50 % (0 = OFF) · TIME (the echo's note value: 1/16, 1/8T = an eighth-note triplet, 1/8, 3/16 = dotted 1/8, 1/4; right = longer; at power-on 3/16 or 1/8T, a coin toss at the first drone, SAVE does not keep it) · GLITCH 40 % (0 = OFF), the ticks' BUSY with it (one value): how many ghosts, rolls and fills play, and how many ticks stutter, zap or crush |
 | ENV held + K1..K4 | SWELL 4 s (a drone from nothing, 0.5–30; letting go takes 1.5 × it) · SPEED 1.0X (0.25–4): how fast EVOLVE and the storm move · DRONE level 100 % (0–150) · COLOR 30 % (0 pure sines, 100 Tomba's triangles and saws) |
 | LFO held + K1..K4 | CLOUD 89 % (the grains over the drone) · STRUCTURE 71 % · TIMBRE 1.62 · MEMORY 60 % kept per lap |
 | ARP held + K1..K4 | TICKS 0 % (OFF): their level · TEMPO (as ALGO) · RAIN 0 % (OFF): the storm's size · PULSE 0 % (OFF): a sine kick on every beat, 100 → 44 Hz, lowpassed at 110 Hz |
 | SELECT | MORPH 20 s (2–120): how long a new key takes |
 | ALGO | TEMPO 66.6 BPM at every power-on (40–200, a BPM a step; SAVE does not keep it): the pulse's and the delay's. MIDI clock overrides it (the header reads CLK). On the GLO or SEL page it picks a device. |
-| PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. |
+| PRESET | The drone: OPEN FIFTH, then Tomba's three (LOW PAD, FIFTHS, CLUSTER). A sounding drone morphs into the new kind. CLUSTER at every power-on (SAVE does not keep it). |
 | EDIT | Start over: the drone, the memory and the pulse go and the room rings out. Paused, it is instant, so PLAY finds silence. The next key starts afresh. |
 | HOME | The drone lets go; pressed again, the last one returns. |
 | PLAY | Play / pause. Pausing lets the room ring out. |
@@ -128,8 +128,21 @@ pads notes 36–51 on channel 10. The same on every MIDI input (USB, TRS, Blueto
 | Encoders 5–8 (bottom row) | DECAY, DELAY, TAPE, GLITCH (with BUSY: one value) |
 | Mod wheel | CLOUD |
 | Pitch wheel | INTENSITY |
-| Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4 |
+| Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · AUTO (on / off) · the echo's TIME: 1/8, 3/16, 1/4 |
 | Pads, bottom row | PLAY, FREEZE, LET GO / BACK, START OVER · THUNDER, NEW SEED, TAP TEMPO, SAVE |
+
+AUTO (the top row's fifth pad) plays by itself. From the key sounding (or A, with none) it goes round the circle of
+fourths, a fourth up or a fifth down at a time, whichever stays nearer the first key: A D G C F B♭ E♭ A♭ D♭ G♭ B E
+and home to A, 8 bars on each (longer if MORPH is, so a crossing always finishes). Then it plays any key at any
+time: 3 to 20 bars apart, each crossing a MORPH of 3 to 45 s, for 6 to 12 keys, and then round the circle again
+from wherever it is, and so on. All the while the settings drift, one every few
+seconds gliding somewhere new over 8 to 24 s (FILTER, REVERB, EVOLVE, TAPE, DECAY, DELAY, GLITCH, SPEED, COLOR,
+CLOUD, STRUCTURE, TIMBRE, TICKS, PULSE, RAIN; TICKS, PULSE, RAIN and TAPE now and then off). The drone's kind and the
+echo's time change now and then, and thunder comes, often in rain and now and then without. TEMPO, the volume, SWELL,
+MEMORY and the drone's level stay yours. A setting you touch is left alone until AUTO starts again; a key you play
+becomes home and the circle starts from it; letting the drone go (its key, HOME, START OVER) or the pad again stops
+AUTO. Paused or frozen, it waits. The header reads AUTO while it plays, and a wraith haunts the doorway: its arms rise
+on each beat, it fades through itself while the key moves, and the key is carved in the keystone. Power-on is never AUTO.
 
 Once the keyboard is seen (an encoder, the mod wheel, or a fader between its ends: a sustain pedal's CC 64 is 0 or
 127), TOMBA-1 sends its settings to the encoders (CC 48–55 on channel 6), which take them as their count; a count

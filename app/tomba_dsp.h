@@ -57,7 +57,8 @@ float tb_tempo(void);                        /* the tempo now, BPM */
 int tb_clocked(void);                        /* 1 while MIDI clock is setting it */
 /* the DELAY on everything: mix 0..1 (0.5: dry and echoes equal, equal power), feedback 0..0.9, the time a division of
  * the tempo (halved until it fits 0.75 s) */
-enum { TB_DIV_QUARTER, TB_DIV_DOTTED8, TB_DIV_EIGHTH, TB_DIV_SIXTEENTH, TB_NDIVS };
+enum { TB_DIV_QUARTER, TB_DIV_DOTTED8, TB_DIV_EIGHTH, TB_DIV_SIXTEENTH, TB_DIV_TRIPLET8, TB_NDIVS };   /* (TRIPLET8: an
+                                              * eighth-note triplet, a third of a beat; last, so saves keep their meaning) */
 void tb_set_delay(float mix, float feedback, int div);
 float tb_delay_ms(void);                     /* the echo's time now */
 /* the PULSE: a sine kick, 808-ish, low-passed to nothing above ~110 Hz, on every beat (4/4) while the drone sounds.

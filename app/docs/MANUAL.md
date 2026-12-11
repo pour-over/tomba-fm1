@@ -97,13 +97,13 @@ bar, and where the control lives (K3, FX + K1, SELECT). Messages such as START O
 | K2 | REVERB: how much of the drone goes into the room (18 % at power-on). Turned down, the room rings out. |
 | K3 | EVOLVE: how far the parts drift and how often one is traded (50 %) |
 | K4 | TAPE: wow, flutter, saturation and a darker top (off at power-on) |
-| FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8, 3/16, 1/4) · GLITCH (how busy the ticks are, their ghosts, rolls and fills, and how many stutter, zap or crush; 40 %) |
+| FX + K1..K4 | DECAY (the room's length, 4–30 s, 14 at power-on) · DELAY (the echo's level) · TIME (the echo's note value: 1/16, 1/8T, 1/8, 3/16, 1/4; at power-on 3/16 or the triplet 1/8T, picked at random) · GLITCH (how busy the ticks are, their ghosts, rolls and fills, and how many stutter, zap or crush; 40 %) |
 | ENV + K1..K4 | SWELL (how long a new drone takes to come in; it takes half as long again to leave) · SPEED (how fast EVOLVE and the storm move, 0.25× to 4×) · DRONE (its level) · COLOR (pure sines to brighter waves) |
 | LFO + K1..K4 | CLOUD (grains read back from a seven-second memory of the drone) · STRUCTURE · TIMBRE · MEMORY (how much the memory keeps each lap) |
 | ARP + K1..K4 | TICKS (the hi-hat's level, off at power-on) · TEMPO (as ALGO) · RAIN (the storm's size, off at power-on) · PULSE (the soft kick on every beat, off at power-on) |
 | SELECT | MORPH: how long a key change takes, 2 to 120 seconds |
 | ALGO | TEMPO, 40–200 BPM, for the pulse and the echo: 66.6 at every power-on, a BPM a step from there. MIDI clock takes it over. |
-| PRESET | The drone's kind: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER. A sounding drone moves into the new kind. |
+| PRESET | The drone's kind: OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER. A sounding drone moves into the new kind. CLUSTER at every power-on. |
 | EDIT | Start over |
 | HOME | The drone lets go; press again and the last one returns |
 | PLAY | Play or pause. Pausing lets the room ring out. |
@@ -147,8 +147,21 @@ connect it over Bluetooth with GLO. The map is the same on every MIDI input.
 | Encoders 5–8 (bottom row) | DECAY, DELAY, TAPE, GLITCH (with BUSY: one value) |
 | Mod wheel | CLOUD |
 | Pitch wheel | INTENSITY |
-| Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · the echo's TIME: 1/16, 1/8, 3/16, 1/4 |
+| Pads, top row | OPEN FIFTH, LOW PAD, FIFTHS, CLUSTER · AUTO (on / off) · the echo's TIME: 1/8, 3/16, 1/4 |
 | Pads, bottom row | PLAY, FREEZE, LET GO / BACK, START OVER · THUNDER, NEW SEED, TAP TEMPO, SAVE |
+
+AUTO (the top row's fifth pad) plays by itself. From the key sounding (or A, with none) it goes round the circle of
+fourths, a fourth up or a fifth down at a time, whichever stays nearer the first key: A D G C F B♭ E♭ A♭ D♭ G♭ B E
+and home to A, 8 bars on each (longer if MORPH is, so a crossing always finishes). Then it plays any key at any
+time: 3 to 20 bars apart, each crossing a MORPH of 3 to 45 s, for 6 to 12 keys, and then round the circle again
+from wherever it is, and so on. All the while the settings drift, one every few
+seconds gliding somewhere new over 8 to 24 s (FILTER, REVERB, EVOLVE, TAPE, DECAY, DELAY, GLITCH, SPEED, COLOR,
+CLOUD, STRUCTURE, TIMBRE, TICKS, PULSE, RAIN; TICKS, PULSE, RAIN and TAPE now and then off). The drone's kind and the
+echo's time change now and then, and thunder comes, often in rain and now and then without. TEMPO, the volume, SWELL,
+MEMORY and the drone's level stay yours. A setting you touch is left alone until AUTO starts again; a key you play
+becomes home and the circle starts from it; letting the drone go (its key, HOME, START OVER) or the pad again stops
+AUTO. Paused or frozen, it waits. The header reads AUTO while it plays, and a wraith haunts the doorway: its arms rise
+on each beat, it fades through itself while the key moves, and the key is carved in the keystone. Power-on is never AUTO.
 
 TOMBA-1 sends its settings to the encoders, so the keyboard's screen shows them and a turn carries on from where the
 setting is. The first turn after the keyboard is switched on only lines them up. The faders take over from where they
